@@ -272,35 +272,41 @@ C,TURN,L,500,300  →  A,TURN,ERR,1   (gate 关闭)
 
 ---
 
-## 8. 手机 App 规格（Android）
+## 8. 手机 App 规格（Android）—— **M4 基础部分已实现（2026-10-16）**
 
 ### 8.1 工程与目录
 
 - 新建 `mobile/SmartStickApp/`（Kotlin，Gradle；package `com.smartstick.companion`）。
 - **算法移植**：`FallDetector.kt`、`ImuSample.kt`、`ImuBuffer.kt` 从 `REFERENCE/fall/.../falldetector` 逐行复制（保留注释与常量），放入 `fall/` 包；原工程不改动。
 - Android 构建产物入库红线（M4 创建工程时同步补充 `.gitignore`）：`build/`、`.gradle/`、`local.properties`、`*.apk/aab`、签名文件。
+- **M4 实际实现（2026-10-16）**：工程已建于 `mobile/SmartStickApp/`（AGP 8.2.2 / Kotlin 1.9.22 / Gradle 8.4，阿里云 + 腾讯镜像；SDK 34 / minSdk 26 / JDK 17）；三份算法文件已逐行移植（仅改包名；移植首版有一处笔误已修正为与参考一致：`Math.toDegrees(acos(...).toDouble()).toFloat()`）；根 `.gitignore` 已含 `mobile/**/.gradle/` 红线；`gradlew.bat assembleDebug` 构建通过（APK ≈8.7 MB）。
 
 ### 8.2 模块
 
 | 模块 | 职责 |
 |---|---|
-| `link` | SPP 连接（UUID 00001101-0000-1000-8000-00805F9B34FB）、重连、切片/组行、协议编解码、心跳与超时 |
-| `fall` | 已测试算法（5s 窗口 250 样本 @50Hz，每 1s 评分，阈值 40 可设）；前台服务采集 ACCELEROMETER + GRAVITY |
-| `location` | `LocationProvider` 抽象；默认平台 `LocationManager`（GPS+Network，1Hz，不依赖 GMS） |
-| `nav` | `NavProvider` 抽象 + 三实现：`AMapSdkNav`（L2）/`UriJumpNav`（L1）/`WaypointNav`（内置航点直线引导：方位角+距离语音，预设航点可编辑） |
-| `telemetry` | 解析 `P` 帧，维护最新状态 |
-| `ui` | 主页（连接/遥测/开始停止）、导航页（目的地选择/预设管理/导航状态）、设置页（阈值、蓝牙选择、保活引导） |
+| `link` | SPP 连接（UUID 00001101-0000-1000-8000-00805F9B34FB）、重连、切片/组行、协议编解码、心跳与超时 —— **M4 ✅**（`link/StickLinkManager.kt` + `link/Protocol.kt`：连接/断开/3s 心跳/整行读取/P·E·A 解析/环形日志；`E,FALL` → 全屏警报） |
+| `fall` | 已测试算法（5s 窗口 250 样本 @50Hz，每 1s 评分，阈值 40 可设）；前台服务采集 ACCELEROMETER + GRAVITY —— **M4 ✅**（移植 + `service/FallDetectionService.kt` 前台服务 + `AppBus` 联动 + 10s 触发冷却） |
+| `location` | `LocationProvider` 抽象；默认平台 `LocationManager`（GPS+Network，1Hz，不依赖 GMS）—— M5 |
+| `nav` | `NavProvider` 抽象 + 三实现：`AMapSdkNav`（L2）/`UriJumpNav`（L1）/`WaypointNav`（内置航点直线引导：方位角+距离语音，预设航点可编辑）—— M5 |
+| `telemetry` | 解析 `P` 帧，维护最新状态 —— **M4 ✅**（并入 `link/Protocol.kt`：`Telemetry` 数据类 + 状态上屏） |
+| `ui` | 主页（连接/遥测/开始停止）、导航页（目的地选择/预设管理/导航状态）、设置页（阈值、蓝牙选择、保活引导）—— **M4 ✅ 单页基础版**（`ui/MainScreen.kt`：标题/权限/遥测/操作 C,STOP\|MUTE\|CLEAR/已配对设备列表/跌倒监测+阈值滑条/通信日志/全屏警报）；导航页与设置页 M5 起补 |
 | `emergency`（占位） | 紧急上报接口与 UI 占位，**不实现**（Q8） |
 
-### 8.3 跌倒联动流程
+> `AppBus`（单例）：`fallEvent`（seq/source/score，来源 phone/stick）、`phoneScore/Svm/Angle`、`fallThreshold`（默认 40）、`fallServiceRunning`；手机跌倒 → `C,FALL` 仅由 UI 层 `LaunchedEffect` 发送。
+
+### 8.3 跌倒联动流程（M4 ✅ 已实现）
 
 1. `fall` 服务评分 ≥ 阈值 → 全屏告警（振动 + 声音 + "我没事"取消按钮）→ 同时发 `C,FALL`。
 2. 收到手杖 `E,FALL` → 同样弹出告警页（来源标注"手杖"）。
 3. 取消/确认后进入冷却，不重复报警（沿用算法冷却逻辑）。
 
+> 实现细节：手机侧 10s 触发冷却（避免每秒重复推送）；"我没事"→ `C,CLEAR` + 关闭弹窗（两种来源一致）；"发送求助"按钮为禁用占位（Q8）。
+
 ### 8.4 权限与多 ROM 适配（Q4）
 
 - 权限：`BLUETOOTH_CONNECT`/`BLUETOOTH_SCAN`(31+)、旧版 `BLUETOOTH`/`BLUETOOTH_ADMIN`、`ACCESS_FINE_LOCATION`（蓝牙扫描+定位）、`POST_NOTIFICATIONS`(33+)、`FOREGROUND_SERVICE(_SPECIAL_USE)`、`VIBRATE`。
+  - M4 实际申报：`BLUETOOTH_CONNECT` + 旧版两权限 + `POST_NOTIFICATIONS`/`FOREGROUND_SERVICE(_SPECIAL_USE)`/`VIBRATE`；因只连**已配对**设备、不做扫描，暂未用 `BLUETOOTH_SCAN`/`ACCESS_FINE_LOCATION`（M5 导航定位时再补 `ACCESS_FINE_LOCATION`）。前台服务已加 `PROPERTY_SPECIAL_USE_FGS_SUBTYPE`。
 - 适配策略：不用任何厂商专属 API；设置页提供"保活引导"（自启动/电池优化白名单/后台锁定步骤图）；前台服务常驻通知。
 - 测试矩阵：≥3 台不同 ROM（如 MIUI / HarmonyOS / 类原生）各跑一遍连接+跌倒链路。
 
@@ -322,7 +328,7 @@ C,TURN,L,500,300  →  A,TURN,ERR,1   (gate 关闭)
 | **M1** | 双超声波（含 CubeMX）| 固件 + VERIFY 增补 | `us` 双路读数；交替刷新 ≤160ms/路；单侧遮挡/拔线行为正确；`min` 分级触发；无串扰 | 你（CubeMX+接线）+ 我 | 第二颗 HC-SR04 到货；与 v1 阶段 6 硬件调试合并 |
 | **M2** | 蓝牙链路 + 协议 v1.0 | 固件 | 用串口助手/手机串口 App 模拟联调：P 帧 1Hz、事件推送、C 指令全响应；断链提示但不改行为；`bt sim` 注入 `C,FALL` 触发报警 | 我 | HC-05 可接线 |
 | **M3** | 绕行选边 | 固件 | 左堵右空→右绕；对称验证；双堵→重试/冷却；单侧失效→旧逻辑 | 我 | M1 |
-| **M4** | App 基础（连接/遥测/跌倒复用/联动/保活） | `mobile/SmartStickApp` v0.1 | 真机联调：连接成功率、遥测刷新、跌倒→手机告警+手杖 FALL_SOS 端到端、断链重连 | 我（你提供手机） | M2 + HC-05 + 手机 |
+| **M4** | App 基础（连接/遥测/跌倒复用/联动/保活） | `mobile/SmartStickApp` v0.1 | 真机联调：连接成功率、遥测刷新、跌倒→手机告警+手杖 FALL_SOS 端到端、断链重连 —— **代码完成（2026-10-16）**，真机验收待硬件；保活引导页归 M5/M6 | 我（你提供手机） | M2 + HC-05 + 手机 |
 | **M5** | 导航（NavProvider 三实现 + 语音 + 可选 C,TURN） | App v0.2 | 室外 100m+ 路线：能听清播报、到达/偏航提示正确；C,TURN 在 gate 开后受控生效 | 我 | M4；高德 key（决定默认档） |
 | **M6** | 联调、验收与演示 | VERIFY v2 + 演示脚本 + 调试记录 | 全链路彩排 ≥3 遍无阻断故障；边界场景（断链/低电/双堵/跌倒）全部走查 | 双方 | 全部 |
 
@@ -345,7 +351,7 @@ C,TURN,L,500,300  →  A,TURN,ERR,1   (gate 关闭)
 9. 断链 10s 判定与恢复 —— **已实现并入 VERIFY §10.2（M2，仅提示不改变行为）**
 10. `C,TURN` 门控与钳位（默认关时应返回 `ERR,1`）—— **已写入 VERIFY §10.5（M2）**
 11. 绕行选边三种场景 —— M3
-12. 手机端：跌倒链路端到端、多 ROM 连续运行 2h —— M4/M6
+12. 手机端：跌倒链路端到端、多 ROM 连续运行 2h —— **App 基础已就绪（M4，2026-10-16，`assembleDebug` 构建通过）；真机连接/联动端到端与 2h 长稳待 M6（需 HC-05 与真机）**
 
 ### 10.2 演示脚本（草案，M6 完善）
 
