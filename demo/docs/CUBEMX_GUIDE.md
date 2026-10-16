@@ -18,7 +18,7 @@
 | ADC 时钟 | 12 MHz | 72 / 6（上限 14MHz） |
 | I2C1 | 400 kHz Fast Mode | OLED + MPU6050 + QMC5883L |
 | USART1 | **115200** 8N1 | 调试 shell（USB-TTL） |
-| USART2 | 9600 8N1 | 超声波 UART 模式 |
+| USART2 | —（v2 M1 已移除） | 原预留超声波 UART；PA2/PA3 已改配超声波 #2（见 4.11） |
 | USART3 | 9600 8N1 | 蓝牙透传 |
 | TIM3 CH3/CH4 | **18 kHz** PWM | PSC=3, ARR=999 → 占空比刻度 0~1000 |
 | TIM4 | 1 MHz 计数（1µs） | PSC=71, ARR=65535（超声波/超时基准） |
@@ -116,21 +116,11 @@
 - **引脚**：PA9 = USART1_TX、PA10 = USART1_RX。
 - **NVIC Settings**：☑ `USART1 global interrupt` → Preemption Priority = **5**。
 
-### 4.3 USART2（超声波 UART 模式，9600）
+### 4.3 USART2（v2 M1 已停用并移除）
 
-`Connectivity → USART2`，Mode = **Asynchronous**。
-
-| Parameter Settings | 值 |
-|---|---|
-| Baud Rate | **9600** Bits/s |
-| Word Length | 8 Bits |
-| Parity | None |
-| Stop Bits | 1 |
-| Data Direction | Receive and Transmit |
-| Over Sampling | 16 Samples |
-
-- **引脚**：PA2 = USART2_TX、PA3 = USART2_RX。
-- **NVIC Settings**：**全部不勾**（超声波是"我们发问、它回答"，轮询 + 超时足够）。
+> v1 曾预留 USART2 给"超声波 UART 模式"；选型定为 HC-SR04（Trig/Echo）后不再需要。
+> **v2 M1 已从 `HAL_OLED.ioc` 移除 USART2**，PA2/PA3 改配为第二路超声波（见 4.11）；
+> 代码侧同步删除了 `MX_USART2_UART_Init` / `huart2`，`board.h` 的 `BOARD_UART_US` 已注释。
 
 ### 4.4 USART3（蓝牙，9600）
 
@@ -262,7 +252,7 @@
 |---|---|---|
 | `EXTI line1 interrupt` | ☑ Enable | **6** |
 
-**同时把 PA2/PA3 保持原样**（USART2，v1 不接线）——它们已预留给第二路 ultrasonics 的 TRIG/ECHO，将来启用时关闭 USART2 即可。
+**PA2/PA3 在 v2 M1 已改配为第二路超声波**（`US2_TRIG`/`US2_ECHO`，EXTI3 双边沿 + 下拉）——见 4.11 节。
 
 **为什么用 EXTI 双边沿**：ECHO 高电平宽度最大可达 23ms（4m），用中断记录上升/下降沿的 TIM4（1MHz）时间戳，**不阻塞 CPU**，也天然支持以后接第二路。CubeMX 生成的 `EXTI1_IRQHandler` 会放在 `stm32f1xx_it.c` 里（CubeMX 管理，我们不改它）。
 
@@ -281,6 +271,28 @@ ECHO ──[2.2kΩ]──┬── PA1        （！！5V 输出必须分压，�
 > 除法器外，**别忘** 5V 轨上加 100nF 去耦（HC-SR04 发射瞬间是电流尖峰源）。
 
 **重新生成后的连带影响**：Keil 工程里手工加的 `Hardware` / `System` 分组可能丢失 → 我已有脚本可一键重注入（见 `WORKFLOW.md` 9.3）。
+
+---
+
+### 4.11 第二路超声波 US2（PA2/PA3）★ v2 M1 新增，**已完成**
+
+> 目的：左前/右前双路测距，为避障分级与绕行选边（v2 M3）提供两侧输入。
+> **现状：已配置完成**（`HAL_OLED.ioc` 含 `US2_TRIG`/`US2_ECHO`；USART2 已同步移除，见 4.3）。
+
+| 引脚 | User Label | 配置 | 关键参数 |
+|---|---|---|---|
+| **PA2** | `US2_TRIG` | **GPIO_Output** | Output level = **Low**；Push Pull；No pull-up/pull-down；Speed = Low |
+| **PA3** | `US2_ECHO` | **GPIO_Input**（中断模式） | GPIO mode = **External Interrupt Mode with Rising/Falling edge trigger detection**；Pull-up/Pull-down = **Pull-down** |
+
+**NVIC Settings（`System Core → NVIC`）：**
+
+| 中断 | 勾选 | Preemption Priority |
+|---|---|---|
+| `EXTI line3 interrupt` | ☑ Enable | **6** |
+
+**硬件接线**：与 4.10 的 #1 相同，仅引脚换成 PA2/PA3（ECHO 一样要 2.2kΩ/3.3kΩ 分压、模块 **5V** 供电）。
+
+**软件侧（v2 M1）**：`drv_us` 单份代码双通道（L=US1 / R=US2），两路**交替触发**——相邻触发间隔 `us_period_ms`，单路刷新 = 2×该值（默认 160ms ≤ 160ms 要求）；`cfg set us_second_en 0` 可运行时退回单路。
 
 ---
 

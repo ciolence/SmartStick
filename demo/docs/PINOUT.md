@@ -39,7 +39,7 @@
 | **调试串口 shell RX** | PA10 | USART1_RX | Input floating | 115200 8N1 |
 | **超声波 TRIG（HC-SR04 #1）** | PA0 | GPIO_Output（TIM2_CH1） | Push-Pull，初值 **LOW** | 10µs 高脉冲触发；**已按 `CUBEMX_GUIDE.md` 4.10 补配**（`HAL_OLED.ioc` 已含 `US1_TRIG`/`US1_ECHO`） |
 | **超声波 ECHO（HC-SR04 #1）** | PA1 | GPIO_Input + **EXTI1 双边沿**（TIM2_CH2） | **Pull-Down** | 5V ECHO **必须分压**（2.2kΩ 串 + 3.3kΩ 下拉）；TIM4 量脉宽 → 距离 = µs / 58 |
-| **USART2（v1 备用，不接线）** | PA2 / PA3 | USART2_TX / USART2_RX | AF Push-Pull / Input floating | 9600 8N1；**已预留给超声波 #2 的 TRIG/ECHO**（启用时关闭 USART2 即可） |
+| **超声波 TRIG/ECHO（HC-SR04 #2，v2 M1）** | PA2 / PA3 | GPIO_Output / GPIO_Input + **EXTI3 双边沿** | Push-Pull 初值 **LOW** / **Pull-Down** | **USART2 已移除**（v2 M1）；PA2=`US2_TRIG`、PA3=`US2_ECHO`；接线/分压与 #1 相同（`CUBEMX_GUIDE.md` 4.11） |
 | **蓝牙 TX** | PB10 | USART3_TX | AF Push-Pull | 9600 8N1，接模块 RXD |
 | **蓝牙 RX** | PB11 | USART3_RX | Input floating | 9600 8N1 |
 | **I²C1 SCL** | PB6 | I2C1_SCL | AF Open-Drain | 400 kHz，模块自带 4.7kΩ 上拉 |
@@ -65,10 +65,10 @@
 
 | 端口 | 分配 | 端口 | 分配 |
 |------|------|------|------|
-| PA0 | **超声波 #1 TRIG**（待补配：GPIO_Out） | PB0 | 左轮 PWM（TIM3_CH3） |
-| PA1 | **超声波 #1 ECHO**（待补配：EXTI1 双边沿 + 下拉） | PB1 | 右轮 PWM（TIM3_CH4） |
-| PA2 | USART2_TX（备用；**预留给超声波 #2 TRIG**） | PB2 | **不使用**（BOOT1，保持默认） |
-| PA3 | USART2_RX（备用；**预留给超声波 #2 ECHO**） | PB3 | **空闲**（原 JTDO，SWD 模式下可用） |
+| PA0 | **超声波 #1 TRIG**（已配置：GPIO_Out） | PB0 | 左轮 PWM（TIM3_CH3） |
+| PA1 | **超声波 #1 ECHO**（已配置：EXTI1 双边沿 + 下拉） | PB1 | 右轮 PWM（TIM3_CH4） |
+| PA2 | **超声波 #2 TRIG**（v2 M1 已配置：GPIO_Out） | PB2 | **不使用**（BOOT1，保持默认） |
+| PA3 | **超声波 #2 ECHO**（v2 M1 已配置：EXTI3 双边沿 + 下拉） | PB3 | **空闲**（原 JTDO，SWD 模式下可用） |
 | PA4 | 电池电压（ADC1_IN4） | PB4 | 按键备用 1（内部上拉） |
 | PA5 | **空闲**（可选舵机 PWM: TIM2_CH1） | PB5 | 按键备用 2（内部上拉） |
 | PA6 | **空闲**（预留 SPI1_MISO 排针） | PB6 | I²C1_SCL |
@@ -94,12 +94,12 @@
 | **PB3/PB4/PB15/PA15 默认是 JTAG 引脚** | 复位后默认功能为 JTDO/NJTRST/DI/DO | CubeMX 中 `System Core → SYS → Debug = **Serial Wire**`；**不要**选 `JTAG 5-pin`。选 Serial Wire 后 PB3/PB4/PA15 自动变回普通 GPIO，PB4 才能当按键用 |
 | **I²C1 固定引脚组** | SCL=PB6 / SDA=PB7（本封装无重映射） | 已按此分配；不会与 UART/TIM 冲突 |
 | **USART1** | TX=PA9 / RX=PA10（默认组） | 已用；PA9 也是 TIM1_CH2，本项目不用 TIM1 |
-| **USART2** | TX=PA2 / RX=PA3（默认组） | 已用；PA2/PA3 同时也是 TIM2_CH3/CH4 与 ADC 通道，本项目不用这些复用 |
+| **USART2** | TX=PA2 / RX=PA3（默认组） | **v2 M1 已移除**（原预留超声波 UART 不再需要）；PA2/PA3 改配超声波 #2 的 TRIG/ECHO |
 | **USART3** | TX=PB10 / RX=PB11（默认组） | 已用；无冲突 |
 | **TIM3 通道映射** | CH3=PB0 / CH4=PB1（默认，无重映射） | 两路 PWM 同频（同一个 TIM3），**本项目正需要同频差速调速**，无需独立频率 |
 | **TIM4 用途** | 4 通道 16 位定时器 | 用于**微秒级计时基准**（超声波 Echo 测宽/超时），不占引脚 |
 | **TIM1 冲突** | PA8 是 TIM1_CH1，但 TIM1 不宜再分（本项目不用 TIM1） | 舵机预留先走**软件 PWM**；若后期要硬件 PWM，改挂 PA5（TIM2_CH1） |
-| **PA0/PA1 复用** | TIM2_CH1/CH2、EXTI0/1、ADC_IN0/1 | 已用于**超声波 #1**：Trig=PA0（普通输出）、Echo=PA1（EXTI1 双边沿 + TIM4 计时）；**第二路超声波预留见 PA2/PA3**（USART2 默认组，启用时关闭 USART2） |
+| **PA0/PA1 复用** | TIM2_CH1/CH2、EXTI0/1、ADC_IN0/1 | 已用于**超声波 #1**：Trig=PA0（普通输出）、Echo=PA1（EXTI1 双边沿 + TIM4 计时）；**超声波 #2 见 PA2/PA3**（v2 M1 已启用：`US2_TRIG`/`US2_ECHO`(EXTI3)，USART2 已移除） |
 | **PB2 = BOOT1** | 默认已下拉，可用作 GPIO 但会影响启动模式 | **保持不用**（留作可靠启动） |
 | **PC13/PC14/PC15** | PC13 驱动能力弱（≤3mA），PC14/15 是 LSE 晶振脚 | PC13 只驱动 LED；PC14/PC15 接板载 8MHz 晶振（HSE）**禁改** |
 
@@ -191,10 +191,10 @@
 
 | 预留项 | 位置 | 状态 | 启用方式 |
 |--------|------|------|----------|
-| **第二路超声波** | PA2(Trig) / PA3(Echo，需关闭 USART2) | 引脚与驱动均已预留 | 装模块后把 `CFG_US_SECOND_EN` 置 1；驱动程序同一份代码双实例 |
+| **第二路超声波** | PA2(Trig) / PA3(Echo，EXTI3) | ✅ v2 M1 已启用（USART2 已移除） | 运行时 `cfg set us_second_en 0/1`（默认 1）；驱动单份代码双通道交替触发 |
 | **QMC5883L** | I²C1（0x0D） | 物理安装，软件留接口 | 已分配，可直接读数据；不做航向业务 |
 | **蓝牙** | USART3（PB10/PB11） | 引脚 + 驱动骨架 | 装模块即用（shell 可从蓝牙进） |
-| **ESP8266/WiFi/4G（v2）** | **无空闲 UART** | ⚠️ 未来需重新分配 | 备选：改用 USART2 或降级蓝牙；也可上 SPI 模块（PA5/PA6/PA7 空闲） |
+| **ESP8266/WiFi/4G（v2）** | **无空闲 UART**（USART2 已被超声波 #2 占用） | ⚠️ 未来需重新分配 | 备选：降级蓝牙；也可上 SPI 模块（PA5/PA6/PA7 空闲） |
 | **舵机 SG90（v2）** | PA8（软件 PWM）或 PA5（TIM2_CH1 硬件 PWM） | 仅预留 | 见第 3 节复用表 |
 | **空闲 GPIO 排针** | PA5 / PA6 / PA7 / PA15 / PB3 / PB5 | 引出排针备用 | 每脚留 1 个 2.54 排针即可 |
 | **按键** | PA11 / PA12（主）+ PB4 / PB5（备） | 驱动就位 | 装上即用 |
@@ -254,3 +254,4 @@
 
 - [ ] 备用按键 KEY3/KEY4（PB4/PB5）—— v1 只用 2 键（见 2.2 #9），需要时补配并重新生成
 - [x] 超声波 Trig/Echo 脚 PA0/PA1 —— 型号定为 HC-SR04（Trig/Echo 型）；**已补配**（`CUBEMX_GUIDE.md` 4.10：PA0=`US1_TRIG` / PA1=`US1_ECHO`，EXTI1 双边沿 + 下拉）
+- [x] 第二路超声波 PA2/PA3 —— **v2 M1 已配置**（`CUBEMX_GUIDE.md` 4.11：PA2=`US2_TRIG` / PA3=`US2_ECHO`，EXTI3 双边沿 + 下拉；USART2 同步移除）

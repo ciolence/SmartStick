@@ -274,7 +274,6 @@ if (e != ERR_OK) {
 #define CFG_FALL_ENABLE        1    /* 0 = 关闭跌倒检测 */
 #define CFG_ADV_GUIDE_EN       0    /* ★预留：高级牵引（SPIN/ARC/TURN_TO）默认关 */
 #define CFG_US_MODE            0    /* 0 = UART(US-100)  1 = TRIG_ECHO(HC-SR04) */
-#define CFG_US_SECOND_EN       0    /* ★预留：第二路超声波 */
 #define CFG_MAG_ENABLE         1    /* 磁力计读数据（不做航向业务） */
 #define CFG_BT_MIRROR_SHELL    0    /* 日志镜像到蓝牙 */
 #define CFG_ENABLE_NV_SAVE     0    /* ★预留：参数写 Flash */

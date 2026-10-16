@@ -230,7 +230,7 @@ v1 实际可用按键 **2 个**：`SOS_KEY`(PA11)、`MODE_KEY`(PA12)；`KEY3`(PB
 | USART1 RX | 收 1 字节 → shell 环形缓冲 → 立即重新武装接收 | < 2µs |
 | USART3 RX | 收 1 字节 → 蓝牙环形缓冲 → 重新武装 | < 2µs |
 | **EXTI1（超声波 #1 ECHO）** | 读 `__HAL_TIM_GET_COUNTER(&htim4)` 存边沿时间戳；上升沿存 `t_rise`，下降沿算 `t_fall - t_rise` → µs → mm | **< 3µs**（纯寄存器读写，不做换算、不调日志） |
-| （预留）EXTI2/EXTI3 或 EXTI9_5 | 第二路超声波 ECHO 同法 | 阶段 4 后段（`CFG_US_SECOND_EN=1` 时启用） |
+| **EXTI3（超声波 #2 ECHO，v2 M1 已启用）** | 与 EXTI1 同法；`HAL_GPIO_EXTI_Callback` 按 `GPIO_Pin` 分派到 L/R 通道 | **< 3µs** |
 
 > **为什么 ISR 里只存时间戳**：HC-SR04 的 ECHO 下降沿到下一次测距之间有 ≥20ms 空闲，换算（÷58、中值滤波）完全可以放到 20ms 周期的 `us_update` 任务里做；ISR 越短，越不怕与其他中断抢占。
 
@@ -464,7 +464,7 @@ motor_set(MOTOR_L, DIR_FWD, duty_l);  motor_set(MOTOR_R, DIR_FWD, duty_r);
 | 3 | `guide detour 1` | 打开绕行，用 `guide status` 看 `detour=spin/probe`、`attempts` |
 | 4 | `cfg list` | 调好后记录下来（v1 参数掉电丢失） |
 
-**v2 升级路径**：装上第二路超声波（PA2/PA3，需关 USART2）后，把 `DT_SPIN` 的"固定方向"改为"比较左右净空后选边"，即可演进出真正的绕行（`GUIDE_ARC_LEFT/RIGHT` 已预留枚举）。
+**v2 进展**：第二路超声波（PA2/PA3）已于 **v2 M1 装好并双路测距**（`us_second_en` 运行时开关）；下一步（v2 M3）把 `DT_SPIN` 的"固定方向"改为"比较左右净空（`avoid_out_t.net_l/net_r`）后选边"（参数 `us_side_max_diff_mm` / `us_side_min_clear_mm`），`GUIDE_ARC_LEFT/RIGHT` 枚举已预留。
 
 ---
 
@@ -489,7 +489,7 @@ motor_set(MOTOR_L, DIR_FWD, duty_l);  motor_set(MOTOR_R, DIR_FWD, duty_r);
 | `status` | 一行总览：状态/距离/姿态/电压/错误数 | `status` |
 | `diag` | 跑全部 selftest | `diag` |
 | `i2c` | I²C 扫描（应见 0x3C/0x68/0x0D） | `i2c` |
-| `us` | 读超声波距离（连续 10 次） | `us` |
+| `us` / `us2` | 读双路超声波距离 / 单独读第二路 | `us`、`us mon 5`、`us2` |
 | `imu` | 读加速度/姿态角 | `imu` |
 | `mag` | 读磁场原始值 | `mag` |
 | `magcal start` / `magcal status` | 磁力计硬磁校准（转 360°） | `magcal start` |
@@ -528,7 +528,7 @@ motor_set(MOTOR_L, DIR_FWD, duty_l);  motor_set(MOTOR_R, DIR_FWD, duty_r);
 
 | 扩展 | 预留位置 | 启用方式 |
 |---|---|---|
-| 第二路超声波（左右判定） | `drv_us` 支持双实例；`app_avoid` 预留左右字段 | `CFG_US_SECOND_EN=1`，PA2/PA3 接线（v2 启用时撤销 USART2） |
+| 第二路超声波（左右判定） | `drv_us` 双通道交替触发；`app_avoid` 输出 `mm_l/mm_r/net_l/net_r`（v2 M1 已落地）；选边逻辑 v2 M3 | 运行时 `us_second_en`（默认 1）；PA2/PA3 已接，USART2 已移除 |
 | 差速转向 / 绕行 | `guide_cmd()` 的 `SPIN/ARC/TURN_TO` | `CFG_ADV_GUIDE_EN=1`（策略需先与用户确认） |
 | 航向闭环 | `drv_mag` 校准后的 `heading` 字段 | 阶段 4 已备；`app_guide` 里 `TURN_TO` 直接用 |
 | 手机上报（蓝牙业务） | `drv_bt` 的 `bt_on_line()` 钩子 | v2 定义协议后接 |
