@@ -27,7 +27,7 @@
 
 #define SHELL_LINE_MAX   96u
 #define SHELL_ARG_MAX    8u
-#define SHELL_TBL_MAX    8u
+#define SHELL_TBL_MAX    16u   /* v2：全模块共 12 张表（v1 上限 8 时溢出，guide 等命令静默丢失） */
 
 /* 行编辑状态 */
 static char     s_line[SHELL_LINE_MAX];
@@ -408,12 +408,8 @@ void svc_shell_task(void)
     shell_putc_edit(c);
   }
 
-#if (CFG_BT_MIRROR_SHELL == 0)
-  /* 蓝牙端口 v1 不处理业务，仅清空缓冲防止积压 */
-  while (bsp_uart_getc(UART_PORT_BT) >= 0) {
-    /* drop */
-  }
-#endif
+  /* BT RX 不得在此清环：字节统一由 drv_bt 的 bt_task 消费（v2 手机协议入口）。
+   * CFG_BT_MIRROR_SHELL 只控制"日志是否外发蓝牙"（svc_log），与收包无关。 */
 }
 
 void svc_shell_print_banner(void)
@@ -446,8 +442,12 @@ void svc_shell_init(void)
   static uint8_t inited = 0u;
 
   if (inited == 0u) {
-    (void)svc_shell_register_table(s_base_cmds,
-                                   (uint16_t)(sizeof(s_base_cmds) / sizeof(s_base_cmds[0])));
+    err_t e = svc_shell_register_table(s_base_cmds,
+                                       (uint16_t)(sizeof(s_base_cmds) / sizeof(s_base_cmds[0])));
+
+    if (e != ERR_OK) {
+      LOG_W(LOG_TAG, "base cmd table register failed: %s", err_str(e));
+    }
     inited = 1u;
   }
   s_len  = 0u;

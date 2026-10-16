@@ -49,7 +49,7 @@ uint8_t alarm_muted(void)
  * 这里用一行包装函数转换，避免在调度器里引入返回值语义。
  */
 static void app_motor_task(void) { (void)motor_update();  }
-static void app_alarm_task(void) { (void)alarm_update();  }
+static void app_alarm_drv_task(void) { (void)alarm_update();  }
 static void app_us_task(void)    { (void)us_update();     }
 static void app_batt_task(void)  { (void)batt_update();   }
 static void app_key_task(void)   { (void)key_update();    }
@@ -75,6 +75,17 @@ static void app_i2c_report(void)
   }
   for (i = 0u; (i < n) && (i < 8u); i++) {
     LOG_I(LOG_TAG, "I2C found 0x%02X", (unsigned)found[i]);
+  }
+}
+
+/* ==================== shell 表注册检查 ====================
+ * v1 曾用 (void) 吞掉返回值：表数超上限（SHELL_TBL_MAX）时注册静默失败，
+ * 命令（如 guide）实际不存在。这里统一检查并留下日志。
+ */
+static void app_shell_reg(err_t e, const char *mod)
+{
+  if (e != ERR_OK) {
+    LOG_W(LOG_TAG, "shell table '%s' register failed: %s", mod, err_str(e));
   }
 }
 
@@ -124,7 +135,7 @@ void app_init(void)
     LOG_E(LOG_TAG, "motor_init failed: %s -> MOTION DISABLED", err_str(e));
     motor_ok = 0u;
   } else {
-    (void)motor_shell_register();
+    app_shell_reg(motor_shell_register(), "motor");
   }
 
   /* 7. 报警（先注册，最后再放"就绪提示音"） */
@@ -133,7 +144,7 @@ void app_init(void)
     err_record(MOD_ALM, e);
     LOG_E(LOG_TAG, "alarm_init failed: %s", err_str(e));
   } else {
-    (void)alarm_shell_register();
+    app_shell_reg(alarm_shell_register(), "alarm");
   }
 
   /* 8. 超声波（HC-SR04）：失败只降级，不阻断 */
@@ -141,7 +152,7 @@ void app_init(void)
   if (e != ERR_OK) {
     err_record(MOD_US, e);
   } else {
-    (void)us_shell_register();
+    app_shell_reg(us_shell_register(), "us");
   }
 
   /* 9. 电池电压 */
@@ -150,7 +161,7 @@ void app_init(void)
     err_record(MOD_BATT, e);
     LOG_W(LOG_TAG, "batt_init failed: %s", err_str(e));
   } else {
-    (void)batt_shell_register();
+    app_shell_reg(batt_shell_register(), "batt");
   }
 
   /* 10. 按键 */
@@ -158,7 +169,7 @@ void app_init(void)
   if (e != ERR_OK) {
     err_record(MOD_KEY, e);
   } else {
-    (void)key_shell_register();
+    app_shell_reg(key_shell_register(), "key");
   }
 
   /* 11. 蓝牙骨架（P2 预留：只留收发与钩子） */
@@ -166,7 +177,7 @@ void app_init(void)
   if (e != ERR_OK) {
     err_record(MOD_BT, e);
   } else {
-    (void)bt_shell_register();
+    app_shell_reg(bt_shell_register(), "bt");
   }
 
   /* 12. I²C 总线自检 + 挂总线设备（MPU6050 / QMC5883L / OLED） */
@@ -178,7 +189,7 @@ void app_init(void)
     err_record(MOD_IMU, e);
     LOG_W(LOG_TAG, "imu_init failed: %s (fall detection degraded)", err_str(e));
   } else {
-    (void)imu_shell_register();
+    app_shell_reg(imu_shell_register(), "imu");
   }
 
   e = mag_init();
@@ -186,21 +197,21 @@ void app_init(void)
     err_record(MOD_MAG, e);
     LOG_W(LOG_TAG, "mag_init failed: %s (P2 feature)", err_str(e));
   } else {
-    (void)mag_shell_register();
+    app_shell_reg(mag_shell_register(), "mag");
   }
 
   e = oled_init();
   if (e != ERR_OK) {
     LOG_W(LOG_TAG, "oled_init failed: %s (continuing headless)", err_str(e));
   } else {
-    (void)oled_shell_register();
+    app_shell_reg(oled_shell_register(), "oled");
     app_ui_boot_screen();
   }
 
   /* 13. 业务层：状态机 + 命令注册 */
   app_fsm_init();
-  (void)app_fsm_shell_register();          /* sys 命令 */
-  (void)app_guide_shell_register();        /* guide 命令（含绕行开关与调参） */
+  app_shell_reg(app_fsm_shell_register(), "fsm");       /* sys 命令 */
+  app_shell_reg(app_guide_shell_register(), "guide");   /* guide 命令（含绕行开关与调参） */
   if (motor_ok == 0u) {
     (void)app_fsm_cmd("fault");            /* 电机不可用 → 禁止运动 */
   }
@@ -209,7 +220,7 @@ void app_init(void)
   svc_sched_init();
   (void)svc_sched_add("shell",  svc_shell_task,  10u);
   (void)svc_sched_add("motor",  app_motor_task,  10u);   /* 软启动斜坡/换向保护 */
-  (void)svc_sched_add("alarm",  app_alarm_task,  10u);   /* 报警 pattern 推进 */
+  (void)svc_sched_add("alarm",  app_alarm_drv_task, 10u);   /* drv_alarm pattern 推进 */
   (void)svc_sched_add("us",     app_us_task,     20u);   /* 内部按 us_period_ms 节流触发 */
   (void)svc_sched_add("key",    app_key_task,    20u);   /* 去抖 + 事件 */
   (void)svc_sched_add("imu",    app_imu_task, (uint32_t)g_cfg.imu_period_ms);
@@ -217,7 +228,7 @@ void app_init(void)
   (void)svc_sched_add("avoid",  app_avoid_task,  20u);   /* 避障分级 */
   (void)svc_sched_add("fall",   app_fall_task,   20u);   /* 跌倒检测 */
   (void)svc_sched_add("guide",  app_guide_task,  50u);   /* 牵引输出（含绕行） */
-  (void)svc_sched_add("palm",   app_alarm_task, 100u);   /* 报警策略 */
+  (void)svc_sched_add("palm",   app_alarm_task, 100u);   /* 报警策略（app_alarm.c；M0 修复后生效） */
   (void)svc_sched_add("ui",     app_ui_task,  (uint32_t)g_cfg.ui_period_ms);
   (void)svc_sched_add("batt",   app_batt_task, (uint32_t)g_cfg.batt_period_ms);
   (void)svc_sched_add("mag",    app_mag_task,   100u);
