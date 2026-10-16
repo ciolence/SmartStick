@@ -1,0 +1,18 @@
+# ---------------- Android 构建产物（红线：一律不入库） ----------------
+.gradle/
+build/
+app/build/
+local.properties
+*.apk
+*.aab
+*.jks
+*.keystore
+captures/
+.cxx/
+.idea/
+*.iml
+
+# ---------------- OS ----------------
+Thumbs.db
+desktop.ini
+.DS_Store

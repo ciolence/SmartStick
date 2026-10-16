@@ -1,0 +1,17 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 底色圆 -->
+    <path
+        android:fillColor="#FF1565C0"
+        android:pathData="M54,54 m-54,0 a54,54 0 1,1 108,0 a54,54 0 1,1 -108,0" />
+    <!-- 盲杖：竖杆 + 顶部弯钩 -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M50,92 h8 V46 h-8 z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M58,46 v-8 a10,10 0 0 0 -20,0 h8 a2,2 0 0 1 4,0 v8 z" />
+</vector>

@@ -47,7 +47,7 @@ REFERENCE/
 
 # ---------------- Android app (mobile/, v2) ----------------
 mobile/**/build/
-mobile/.gradle/
+mobile/**/.gradle/
 local.properties
 *.apk
 *.aab
