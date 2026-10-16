@@ -6,8 +6,10 @@
  *          绕行（detour）：遇障停车持续 avoid_stuck_ms 后，做「原地转向 → 直行试探 → 重新测距」
  *            循环，最多 detour_retry 次；仍然不通 → 停车 + 报警（交回避障层）。
  *            启用方式（无需重新编译）：cfg set detour_enable 1
- *          预留（v2，需第二路超声波/磁力计）：GUIDE_SPIN_LEFT/RIGHT 与 GUIDE_ARC_LEFT/RIGHT 已定义枚举。
- * @version 0.1  (2026-09-24)
+ *          ★v2 M3（已实现）：新绕行启动时按左右净空选边（us_side_max_diff_mm /
+ *            us_side_min_clear_mm）；无明显差异维持上次方向；单侧失效退回 v1 固定方向；
+ *            GUIDE_ARC_LEFT/RIGHT 仍预留。
+ * @version 0.2  (2026-10-16)
  */
 #ifndef USER_APP_GUIDE_H
 #define USER_APP_GUIDE_H

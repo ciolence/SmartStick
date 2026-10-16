@@ -7,8 +7,11 @@
  *            连续 detour_retry 次仍不通 → 停车 + 冷却（并由报警层提示）。
  *          现场调参建议：先 `guide spin L 700 400` 摸清转向速度，再开 `guide detour 1`，
  *            然后按实际表现调 detour_spin_ms / detour_fwd_ms / detour_recheck_mm。
- *          ★v2（需第二路超声波/磁力计）：按左右净空选择转向方向（GUIDE_ARC_*）。
- * @version 0.1  (2026-09-24)
+ *          ★v2 M3（已实现）：每次"新绕行"启动时按左右净空选边——
+ *            双路有效且一侧明显更空（净空差 > us_side_max_diff_mm 且该侧净空 ≥ us_side_min_clear_mm）
+ *            → 转向该侧；无明显差异 → 维持上次方向；单侧失效 → 退回 v1 固定方向逻辑；
+ *            重试时的"方向翻转"规则保持不变。每次选边记录两侧读数与判定结果。
+ * @version 0.2  (2026-10-16)
  */
 #include <stdio.h>
 #include <string.h>
@@ -21,6 +24,7 @@
 #include "svc_log.h"
 #include "svc_shell.h"
 #include "bsp_time.h"
+#include "board.h"
 #include "cfg.h"
 
 #define LOG_TAG "GUI "
@@ -142,6 +146,48 @@ static void guide_spin(uint8_t dir, uint16_t duty)
   }
 }
 
+/* ---------------- 内部：绕行选边（★v2 M3） ---------------- */
+/**
+ * @brief 新绕行启动时选择转向方向
+ * @note  1) 双路有效：一侧净空"明显更空"（差 > us_side_max_diff_mm）且达到最小净空
+ *           （≥ us_side_min_clear_mm）→ 选该侧；否则维持上次方向；
+ *        2) 单侧失效/双侧无效：退回 v1 固定方向逻辑（不改变 s_dir，重试翻转规则不变）；
+ *        3) 每次调用记录两侧读数与判定结果（现场调参依据）。
+ */
+static void guide_choose_dir(const avoid_out_t *av)
+{
+  /* "有效"= 未长时间失效 且 当前有读数；任一侧无效 → 不选边（退回 v1） */
+  uint8_t     l_ok  = (uint8_t)(((av->fail_mask & 0x01u) == 0u) &&
+                                (av->mm_l != US_DIST_INVALID));  /* US1 = 左前 */
+  uint8_t     r_ok  = (uint8_t)(((av->fail_mask & 0x02u) == 0u) &&
+                                (av->mm_r != US_DIST_INVALID));  /* US2 = 右前 */
+  int32_t     diff  = (int32_t)av->net_l - (int32_t)av->net_r;
+  int32_t     thr   = (int32_t)g_cfg.us_side_max_diff_mm;
+  int32_t     clear = (int32_t)g_cfg.us_side_min_clear_mm;
+  const char *pick;
+
+  if ((l_ok != 0u) && (r_ok != 0u)) {
+    if ((diff > thr) && ((int32_t)av->net_l >= clear)) {
+      s_dir = 0u;
+      pick  = "LEFT";
+    } else if ((-diff > thr) && ((int32_t)av->net_r >= clear)) {
+      s_dir = 1u;
+      pick  = "RIGHT";
+    } else {
+      pick = (s_dir == 0u) ? "KEEP-L" : "KEEP-R";    /* 无明显差异：维持上次方向 */
+    }
+  } else {
+    pick = (s_dir == 0u) ? "V1-L" : "V1-R";          /* 单侧失效/无读数：v1 固定方向 */
+  }
+
+  LOG_I(LOG_TAG,
+        "side select: fail=%u L=%u(net %u) R=%u(net %u) diff=%ld thr=%ld min=%ld -> %s",
+        (unsigned)av->fail_mask,
+        (unsigned)av->mm_l, (unsigned)av->net_l,
+        (unsigned)av->mm_r, (unsigned)av->net_r,
+        (long)diff, (long)thr, (long)clear, pick);
+}
+
 /* ---------------- 内部：绕行一步 ---------------- */
 static void guide_detour_step(const avoid_out_t *av, uint16_t limit)
 {
@@ -254,6 +300,7 @@ void app_guide_task(void)
         (bsp_time_expired(s_stop_since, (uint32_t)g_cfg.avoid_stuck_ms) != 0u) &&
         ((int32_t)(now - s_cooldown_until) >= 0)) {
       if (s_attempt < (uint8_t)g_cfg.detour_retry) {
+        guide_choose_dir(av);      /* ★v2 M3：新绕行启动时选边（重试翻转不经过此路径） */
         s_dt       = DT_SPIN;
         s_dt_ms    = now;
         s_dt_count++;
@@ -304,6 +351,12 @@ static int cmd_guide(int argc, char **argv)
           (long)g_cfg.detour_enable, (long)g_cfg.detour_spin_ms, (long)g_cfg.detour_spin_duty,
           (long)g_cfg.detour_fwd_ms, (long)g_cfg.detour_retry,
           (long)g_cfg.detour_recheck_mm, (long)g_cfg.guide_base_duty, (long)g_cfg.motor_max_duty);
+    LOG_I(LOG_TAG, "sides: fail=0x%X L=%umm/net%umm R=%umm/net%umm dir=%s (thr=%ld minclear=%ld)",
+          (unsigned)av->fail_mask,
+          (unsigned)av->mm_l, (unsigned)av->net_l,
+          (unsigned)av->mm_r, (unsigned)av->net_r,
+          (s_dir == 0u) ? "L" : "R",
+          (long)g_cfg.us_side_max_diff_mm, (long)g_cfg.us_side_min_clear_mm);
     return ERR_OK;
   }
   if ((strcmp(argv[1], "detour") == 0) && (argc >= 3)) {
