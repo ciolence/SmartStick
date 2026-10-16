@@ -1,6 +1,6 @@
 /**
  * @file    app_avoid.c
- * @brief   避障分级策略实现（含回滞与 fail-safe）
+ * @brief   避障分级策略实现（v2 M1：双路输入 + 单侧失效降级；含回滞与 fail-safe）
  * @version 0.1  (2026-09-24)
  */
 #include <stdio.h>
@@ -15,17 +15,68 @@
 #define LOG_TAG "AVD "
 
 static avoid_out_t s_out;
-static uint32_t    s_invalid_start;     /* 首次"无效"时刻（0 = 之前有效） */
-static uint8_t     s_stopped;           /* 已进入停车状态 → 启用回滞 */
+static uint32_t    s_invalid_start;                 /* 全部启用侧均无效的起始时刻（0 = 有有效数据） */
+static uint8_t     s_stopped;                       /* 已进入停车状态 → 启用回滞 */
+static uint32_t    s_side_inv_start[US_CH_NUM];     /* 每侧无效起始时刻 */
+static uint8_t     s_side_fail[US_CH_NUM];          /* 每侧长时间无效 → 降级标志 */
+
+/* 净空：距停车阈值还有多少余量（M3 选边用） */
+static uint16_t us_net_mm(uint16_t d)
+{
+  uint16_t stop = (uint16_t)g_cfg.avoid_stop_mm;
+
+  return ((d == US_DIST_INVALID) || (d <= stop)) ? 0u : (uint16_t)(d - stop);
+}
 
 void app_avoid_task(void)
 {
-  uint16_t d     = us_get_mm();
-  uint8_t  valid = us_is_valid();
-  uint32_t now   = bsp_time_ms();
+  uint32_t now      = bsp_time_ms();
+  uint16_t dmin     = US_DIST_INVALID;
+  uint8_t  any_valid = 0u;
+  uint8_t  ch;
 
-  /* ---------- 无效数据：fail-safe ---------- */
-  if ((valid == 0u) || (d == US_DIST_INVALID)) {
+  /* ---------- 两路输入：维护单侧无效/降级计时，取有效侧最小值 ---------- */
+  for (ch = 0u; ch < US_CH_NUM; ch++) {
+    uint16_t d;
+    uint8_t  v;
+
+    if (us_ch_active(ch) == 0u) {
+      continue;                                 /* 未启用（单路模式只有 L） */
+    }
+    d = us_get_mm(ch);
+    v = (uint8_t)((us_is_valid(ch) != 0u) && (d != US_DIST_INVALID));
+
+    if (v != 0u) {
+      if ((s_side_fail[ch] != 0u) || (s_side_inv_start[ch] != 0u)) {
+        LOG_I(LOG_TAG, "US%u recovered", (unsigned)(ch + 1u));
+      }
+      s_side_inv_start[ch] = 0u;
+      s_side_fail[ch]      = 0u;
+      any_valid            = 1u;
+      if (d < dmin) {
+        dmin = d;
+      }
+    } else {
+      if (s_side_inv_start[ch] == 0u) {
+        s_side_inv_start[ch] = now;
+      } else if ((s_side_fail[ch] == 0u) &&
+                 (bsp_time_expired(s_side_inv_start[ch], (uint32_t)g_cfg.us_fail_degrade_ms) != 0u)) {
+        s_side_fail[ch] = 1u;                   /* 单侧长时间失效 → 忽略该侧（降级） */
+        LOG_W(LOG_TAG, "US%u fail >%ldms -> ignore side (degraded)",
+              (unsigned)(ch + 1u), (long)g_cfg.us_fail_degrade_ms);
+      }
+    }
+  }
+
+  /* ---------- 输出镜像（供 UI 显示 / M2 协议上报） ---------- */
+  s_out.mm_l     = (us_ch_active(US_CH_L) != 0u) ? us_get_mm(US_CH_L) : US_DIST_INVALID;
+  s_out.mm_r     = (us_ch_active(US_CH_R) != 0u) ? us_get_mm(US_CH_R) : US_DIST_INVALID;
+  s_out.net_l    = us_net_mm(s_out.mm_l);
+  s_out.net_r    = us_net_mm(s_out.mm_r);
+  s_out.degraded = ((s_side_fail[US_CH_L] != 0u) || (s_side_fail[US_CH_R] != 0u)) ? 1u : 0u;
+
+  /* ---------- 全部无效：fail-safe ---------- */
+  if (any_valid == 0u) {
     if (s_invalid_start == 0u) {
       s_invalid_start = now;
     }
@@ -45,16 +96,16 @@ void app_avoid_task(void)
   }
   s_invalid_start = 0u;
   s_out.valid     = 1u;
-  s_out.mm        = d;
+  s_out.mm        = dmin;
 
   /* ---------- 回滞：停车后必须真正退出危险区才恢复 ---------- */
   if (s_stopped != 0u) {
     uint16_t clear_mm = (uint16_t)((uint16_t)g_cfg.avoid_stop_mm +
                                    (uint16_t)g_cfg.avoid_hyst_mm);
 
-    if (d > clear_mm) {
+    if (dmin > clear_mm) {
       s_stopped = 0u;
-      LOG_I(LOG_TAG, "obstacle cleared: %umm > %umm", (unsigned)d, (unsigned)clear_mm);
+      LOG_I(LOG_TAG, "obstacle cleared: %umm > %umm", (unsigned)dmin, (unsigned)clear_mm);
     } else {
       s_out.level = AVOID_L2;
       s_out.scale = 0u;
@@ -62,14 +113,14 @@ void app_avoid_task(void)
     }
   }
 
-  /* ---------- 三级判定 ---------- */
-  if (d > (uint16_t)g_cfg.avoid_slow_mm) {
+  /* ---------- 三级判定（dmin = 有效侧最小距离） ---------- */
+  if (dmin > (uint16_t)g_cfg.avoid_slow_mm) {
     s_out.level = AVOID_L0;
     s_out.scale = 1000u;
-  } else if (d > (uint16_t)g_cfg.avoid_stop_mm) {
+  } else if (dmin > (uint16_t)g_cfg.avoid_stop_mm) {
     /* 线性减速：stop_mm → avoid_min_scale，slow_mm → 1000 */
     uint32_t span  = (uint32_t)((uint16_t)g_cfg.avoid_slow_mm - (uint16_t)g_cfg.avoid_stop_mm);
-    uint32_t over  = (uint32_t)(d - (uint16_t)g_cfg.avoid_stop_mm);
+    uint32_t over  = (uint32_t)(dmin - (uint16_t)g_cfg.avoid_stop_mm);
     uint32_t smin  = (uint32_t)g_cfg.avoid_min_scale;
     uint32_t scale = (span == 0u) ? 1000u : (smin + ((1000u - smin) * over) / span);
 

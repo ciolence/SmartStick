@@ -176,7 +176,10 @@ static int cmd_status(int argc, char **argv)
   LOG_I(LOG_TAG, "tasks    : %u", (unsigned)svc_sched_count());
   LOG_I(LOG_TAG, "cfg key  : avoid_stop=%ldmm slow=%ldmm max_duty=%ld",
         (long)g_cfg.avoid_stop_mm, (long)g_cfg.avoid_slow_mm, (long)g_cfg.motor_max_duty);
-  LOG_I(LOG_TAG, "us pins  : %s", (BOARD_US1_READY != 0) ? "configured" : "NOT configured");
+  LOG_I(LOG_TAG, "us pins  : US1=%s US2=%s (us_second_en=%ld)",
+        (BOARD_US1_READY != 0) ? "ok" : "NOT configured",
+        (BOARD_US2_READY != 0) ? "ok" : "NOT configured",
+        (long)g_cfg.us_second_en);
   return ERR_OK;
 }
 

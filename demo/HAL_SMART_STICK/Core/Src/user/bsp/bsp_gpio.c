@@ -18,6 +18,9 @@ err_t bsp_gpio_init(void)
   return ERR_US_NOT_CFG;        /* 提示需要补配 PA0/PA1，但不阻断启动 */
 #else
   bsp_us_trig(0u);
+#if (BOARD_US2_READY == 1)
+  bsp_us2_trig(0u);
+#endif
   return ERR_OK;
 #endif
 }
@@ -78,6 +81,25 @@ uint8_t bsp_us_echo(void)
 {
 #if (BOARD_US1_READY == 1)
   return (HAL_GPIO_ReadPin(US1_ECHO_PORT, US1_ECHO_PIN) == GPIO_PIN_SET) ? 1u : 0u;
+#else
+  return 0u;
+#endif
+}
+
+void bsp_us2_trig(uint8_t level)
+{
+#if (BOARD_US2_READY == 1)
+  HAL_GPIO_WritePin(US2_TRIG_PORT, US2_TRIG_PIN,
+                    (level != 0u) ? GPIO_PIN_SET : GPIO_PIN_RESET);
+#else
+  (void)level;
+#endif
+}
+
+uint8_t bsp_us2_echo(void)
+{
+#if (BOARD_US2_READY == 1)
+  return (HAL_GPIO_ReadPin(US2_ECHO_PORT, US2_ECHO_PIN) == GPIO_PIN_SET) ? 1u : 0u;
 #else
   return 0u;
 #endif

@@ -33,4 +33,8 @@ uint8_t bsp_key_raw(uint8_t idx);
 void    bsp_us_trig(uint8_t level);
 uint8_t bsp_us_echo(void);
 
+/* 超声波 #2 引脚（BOARD_US2_READY=0 时为空实现；v2 M1：PA2=TRIG / PA3=ECHO） */
+void    bsp_us2_trig(uint8_t level);
+uint8_t bsp_us2_echo(void);
+
 #endif /* USER_BSP_GPIO_H */

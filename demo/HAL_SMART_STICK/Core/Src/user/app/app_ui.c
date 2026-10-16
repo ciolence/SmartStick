@@ -19,6 +19,17 @@
 #define UI_COLS   16u
 #define UI_LINES  4u
 
+/* 距离显示：4 字符定宽（"0456" / "----"），双路并排时不抖动 */
+static const char *ui_mm_str(uint16_t mm, char *buf)
+{
+  if (mm == US_DIST_INVALID) {
+    (void)snprintf(buf, 5u, "----");
+  } else {
+    (void)snprintf(buf, 5u, "%04u", (unsigned)mm);
+  }
+  return buf;
+}
+
 /* 把一行格式化到 16 字符（不足补空格），再写进帧缓冲 */
 static void ui_line(uint8_t line, const char *fmt, ...)
 {
@@ -56,7 +67,6 @@ void app_ui_task(void)
 {
   const imu_data_t  *imu;
   const batt_data_t *bat;
-  uint16_t           d;
 
   if (oled_present() == 0u) {
     return;
@@ -64,13 +74,14 @@ void app_ui_task(void)
 
   imu = imu_data();
   bat = batt_data();
-  d   = us_get_mm();
 
-  /* L1: 状态 + 距离 */
-  if (d == US_DIST_INVALID) {
-    ui_line(1u, "S:%-4s D: --  ", app_state_str());
-  } else {
-    ui_line(1u, "S:%-4s D:%4umm", app_state_str(), (unsigned)d);
+  /* L1: 状态 + 双路距离（L=左前 US1，R=右前 US2；---- = 无效/未启用；状态截断到 4 字符） */
+  {
+    char l[5];
+    char r[5];
+
+    ui_line(1u, "%.4s L%s R%s", app_state_str(),
+            ui_mm_str(us_get_mm(US_CH_L), l), ui_mm_str(us_get_mm(US_CH_R), r));
   }
 
   /* L2: 倾角 + 加速度模长 */
@@ -91,9 +102,9 @@ void app_ui_task(void)
     ui_line(3u, "V --.-V    ");
   }
 
-  /* L4: 设备可用性 + 错误计数 */
-  ui_line(4u, "U%s I%s E%lu", us_is_valid() != 0u ? "+" : "-",
-          imu->valid != 0u ? "+" : "-", (unsigned long)err_total());
+  /* L4: 设备可用性（双路）+ 错误计数 */
+  ui_line(4u, "UL%s UR%s E%lu", us_is_valid(US_CH_L) != 0u ? "+" : "-",
+          us_is_valid(US_CH_R) != 0u ? "+" : "-", (unsigned long)err_total());
 
   /* 只把有变化的页推给屏（drv_oled 内部限流：每次 ≤ CFG_OLED_PAGES_PER_FLUSH 页） */
   if (oled_dirty_pages() > 0u) {

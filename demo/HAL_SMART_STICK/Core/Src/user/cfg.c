@@ -30,6 +30,7 @@ static const cfg_item_t s_items[] = {
   /* 周期 */
   CFG_ITEM(imu_period_ms,        10,    1000, "ms"),
   CFG_ITEM(us_period_ms,         60,    5000, "ms"),
+  CFG_ITEM(us_second_en,          0,       1, "0/1"),
   CFG_ITEM(batt_period_ms,      100,   10000, "ms"),
   CFG_ITEM(ui_period_ms,         50,    2000, "ms"),
   /* 避障 */
@@ -40,6 +41,10 @@ static const cfg_item_t s_items[] = {
   CFG_ITEM(avoid_beep_ms,       100,    5000, "ms"),
   CFG_ITEM(avoid_min_scale,     100,    1000, "permille"),
   CFG_ITEM(avoid_stuck_ms,      200,   30000, "ms"),
+  /* 超声波降级 / ★M3 绕行选边 */
+  CFG_ITEM(us_fail_degrade_ms,  500,   30000, "ms"),
+  CFG_ITEM(us_side_max_diff_mm,   0,    2000, "mm"),
+  CFG_ITEM(us_side_min_clear_mm,  0,    5000, "mm"),
   /* ★绕行（现场调参最常动的 7 个） */
   CFG_ITEM(detour_enable,         0,       1, "0/1"),
   CFG_ITEM(detour_spin_ms,      100,    5000, "ms"),
@@ -92,6 +97,7 @@ void cfg_load_defaults(void)
   /* 周期 */
   g_cfg.imu_period_ms        = 20;
   g_cfg.us_period_ms         = 80;
+  g_cfg.us_second_en         = 1;
   g_cfg.batt_period_ms       = 500;
   g_cfg.ui_period_ms         = 200;
   /* 避障 */
@@ -102,6 +108,10 @@ void cfg_load_defaults(void)
   g_cfg.avoid_beep_ms        = 700;
   g_cfg.avoid_min_scale      = 250;
   g_cfg.avoid_stuck_ms       = 2000;
+  /* 超声波降级 / ★M3 绕行选边 */
+  g_cfg.us_fail_degrade_ms   = 3000;
+  g_cfg.us_side_max_diff_mm  = 300;
+  g_cfg.us_side_min_clear_mm = 600;
   /* ★绕行（默认关闭：现场 cfg set detour_enable 1 启用） */
   g_cfg.detour_enable        = 0;
   g_cfg.detour_spin_ms       = 700;

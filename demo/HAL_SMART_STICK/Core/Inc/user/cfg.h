@@ -23,7 +23,6 @@
 #define CFG_FALL_ENABLE        1        /* 0 = 关闭跌倒检测 */
 #define CFG_ADV_GUIDE_EN       0        /* ★预留：高级牵引（SPIN/ARC/TURN_TO）默认关 */
 #define CFG_US_MODE            1        /* 0 = UART(US-100)  1 = TRIG_ECHO(HC-SR04) ← 当前型号 */
-#define CFG_US_SECOND_EN       0        /* ★预留：第二路超声波（PA2/PA3） */
 #define CFG_MAG_ENABLE         1        /* 磁力计读数据（不做航向业务） */
 #define CFG_BT_MIRROR_SHELL    0        /* 日志镜像到蓝牙 */
 #define CFG_ENABLE_NV_SAVE     0        /* ★预留：参数写 Flash */
@@ -43,7 +42,8 @@
 typedef struct {
   /* 任务周期（ms） */
   int32_t imu_period_ms;         /* 20    50Hz 姿态采样 */
-  int32_t us_period_ms;          /* 80    HC-SR04 要求 ≥60ms */
+  int32_t us_period_ms;          /* 80    相邻两次触发间隔；两路交替 → 单路刷新 = 2×该值（≤160ms） */
+  int32_t us_second_en;          /* 1     第二路超声波（PA2/PA3）使能；0 = 退化为单路 */
   int32_t batt_period_ms;        /* 500 */
   int32_t ui_period_ms;          /* 200   OLED 刷新 */
 
@@ -55,6 +55,10 @@ typedef struct {
   int32_t avoid_beep_ms;         /* 700   减速提示间隔 */
   int32_t avoid_min_scale;       /* 250   减速档的最低速度系数（千分比） */
   int32_t avoid_stuck_ms;        /* 2000  停车持续这么久 → 视为"被挡住"，触发绕行 */
+  int32_t us_fail_degrade_ms;    /* 3000  单侧连续无效超时 → 忽略该侧（降级标志）
+                                  *       注：无效侧本就不参与判定，该参数只决定何时报"降级" */
+  int32_t us_side_max_diff_mm;   /* 300   ★M3 绕行选边：两侧净空差超过该值才算"明显更空" */
+  int32_t us_side_min_clear_mm;  /* 600   ★M3 绕行选边：转向侧须达到的最小净空 */
 
   /* ★绕行（v1 已实现，默认关闭：cfg set detour_enable 1 启用；参数现场可调） */
   int32_t detour_enable;         /* 0     1 = 启用绕行；0 = 遇障仅停车 */
