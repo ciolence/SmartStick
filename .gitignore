@@ -42,6 +42,20 @@ JLinkSettings.ini
 *.tar
 *.gz
 
+# ---------------- Third-party reference material (local only) ----------------
+REFERENCE/
+
+# ---------------- Android app (mobile/, v2) ----------------
+mobile/**/build/
+mobile/.gradle/
+local.properties
+*.apk
+*.aab
+*.jks
+*.keystore
+captures/
+.cxx/
+
 # ---------------- OS ----------------
 Thumbs.db
 desktop.ini
