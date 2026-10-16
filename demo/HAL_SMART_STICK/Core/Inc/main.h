@@ -64,6 +64,11 @@ void Error_Handler(void);
 #define US1_ECHO_Pin GPIO_PIN_1
 #define US1_ECHO_GPIO_Port GPIOA
 #define US1_ECHO_EXTI_IRQn EXTI1_IRQn
+#define US2_TRIG_Pin GPIO_PIN_2
+#define US2_TRIG_GPIO_Port GPIOA
+#define US2_ECHO_Pin GPIO_PIN_3
+#define US2_ECHO_GPIO_Port GPIOA
+#define US2_ECHO_EXTI_IRQn EXTI3_IRQn
 #define IN1_Pin GPIO_PIN_12
 #define IN1_GPIO_Port GPIOB
 #define IN2_Pin GPIO_PIN_13

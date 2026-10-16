@@ -95,7 +95,6 @@ int main(void)
   MX_TIM3_Init();
   MX_TIM4_Init();
   MX_USART1_UART_Init();
-  MX_USART2_UART_Init();
   MX_USART3_UART_Init();
   /* USER CODE BEGIN 2 */
   app_init();          /* 我们的全部初始化：日志/参数/BSP/服务/任务注册 */

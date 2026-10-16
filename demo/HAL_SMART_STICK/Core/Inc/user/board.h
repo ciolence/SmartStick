@@ -19,7 +19,8 @@
 #define BOARD_I2C          (&hi2c1)    /* PB6/PB7  400kHz：OLED(0x3C) + MPU6050(0x68) + QMC5883L(0x0D) */
 #define BOARD_UART_SHELL   (&huart1)   /* PA9/PA10  115200：调试 shell（USB-TTL） */
 #define BOARD_UART_BT      (&huart3)   /* PB10/PB11 9600：蓝牙透传（P2 预留） */
-#define BOARD_UART_US      (&huart2)   /* PA2/PA3   9600：UART 型超声波（v1 备用，已预留给超声波 #2） */
+/* v2 M1：USART2 已停用，PA2/PA3 改配为第二路超声波（US2_TRIG / US2_ECHO(EXTI3)） */
+/* #define BOARD_UART_US   (&huart2) */
 #define BOARD_TIM_PWM      (&htim3)    /* PB0/PB1  18kHz：双电机调速 */
 #define BOARD_TIM_US       (&htim4)    /* 1MHz 自由计数：微秒基准（不占引脚） */
 #define BOARD_ADC          (&hadc1)    /* PA4：电池电压 */
