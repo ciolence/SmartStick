@@ -101,6 +101,11 @@ typedef struct {
   /* 报警 */
   int32_t alarm_dedup_ms;        /* 5000  同级事件去重窗口 */
 
+  /* 蓝牙手机链路（v2 M2，协议 v1.0 见 WORKFLOW_V2 §7） */
+  int32_t link_tx_period_ms;     /* 1000  手杖→手机 P 帧周期 */
+  int32_t link_hb_timeout_ms;    /* 10000 手机心跳(C,HB)超时 → 仅置标志/亮指示，不改变行为 */
+  int32_t link_turn_max_ms;      /* 1500  C,TURN 时长上限（超出 → A,TURN,ERR,3） */
+
   /* 磁力计校准（偏移 ×100，比例 ×100） */
   int32_t mag_off_x_x100;
   int32_t mag_off_y_x100;

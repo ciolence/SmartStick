@@ -80,6 +80,10 @@ static const cfg_item_t s_items[] = {
   CFG_ITEM(key_vlong_ms,          500,  10000, "ms"),
   /* 报警 */
   CFG_ITEM(alarm_dedup_ms,        200,  30000, "ms"),
+  /* 蓝牙手机链路（v2 M2） */
+  CFG_ITEM(link_tx_period_ms,     200,   5000, "ms"),
+  CFG_ITEM(link_hb_timeout_ms,   2000,  60000, "ms"),
+  CFG_ITEM(link_turn_max_ms,      100,   3000, "ms"),
   /* 磁力计校准 */
   CFG_ITEM(mag_off_x_x100,     -20000,  20000, "x100"),
   CFG_ITEM(mag_off_y_x100,     -20000,  20000, "x100"),
@@ -147,6 +151,10 @@ void cfg_load_defaults(void)
   g_cfg.key_vlong_ms         = 3000;
   /* 报警 */
   g_cfg.alarm_dedup_ms       = 5000;
+  /* 蓝牙手机链路（v2 M2） */
+  g_cfg.link_tx_period_ms    = 1000;
+  g_cfg.link_hb_timeout_ms   = 10000;
+  g_cfg.link_turn_max_ms     = 1500;
   /* 磁力计校准 */
   g_cfg.mag_off_x_x100       = 0;
   g_cfg.mag_off_y_x100       = 0;

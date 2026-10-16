@@ -60,6 +60,11 @@ static const err_map_t s_err_map[] = {
   { ERR_SHELL_CMD,      "SHELL_CMD"     },
   { ERR_SHELL_ARG,      "SHELL_ARG"     },
   { ERR_SHELL_FULL,     "SHELL_FULL"    },
+  /* 手机链路（v2 M2） */
+  { ERR_LINK_FRAME,     "LINK_FRAME"    },
+  { ERR_LINK_GATE,      "LINK_GATE"     },
+  { ERR_LINK_STATE,     "LINK_STATE"    },
+  { ERR_LINK_RANGE,     "LINK_RANGE"    },
   /* 应用 */
   { ERR_APP_STATE,      "APP_STATE"     },
   { ERR_APP_NO_SENSOR,  "APP_NO_SENSOR" },
@@ -72,7 +77,7 @@ static const err_map_t s_err_map[] = {
 /* ---------------- 模块名表（顺序必须与 mod_t 一致） ---------------- */
 static const char *const s_mod_name[MOD_COUNT] = {
   "SYS ", "CFG ", "HW  ", "MOT ", "US  ", "IMU ", "MAG ",
-  "OLED", "BATT", "KEY ", "BT  ", "SHEL", "FSM ", "ALM "
+  "OLED", "BATT", "KEY ", "BT  ", "SHEL", "FSM ", "ALM ", "LINK"
 };
 
 /* ---------------- 统计 ---------------- */

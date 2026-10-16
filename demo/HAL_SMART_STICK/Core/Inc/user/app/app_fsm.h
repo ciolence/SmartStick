@@ -32,6 +32,7 @@ void         app_fsm_task(void);              /* 20ms：按键 + 传感器事件
 app_state_t  app_fsm_state(void);
 const char  *app_fsm_state_str(void);
 err_t        app_fsm_cmd(const char *cmd);    /* shell：guide start/stop、alarm clear、sys clear、fault */
+void         app_fsm_fall_external(void);     /* 手机报告跌倒（C,FALL）→ 与本地跌倒同一路径 */
 uint8_t      app_fsm_guide_allowed(void);     /* 1 = 允许牵引输出（GUIDE/DEGRADED） */
 err_t        app_fsm_shell_register(void);    /* 注册 sys 命令 */
 

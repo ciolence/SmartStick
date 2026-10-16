@@ -9,6 +9,7 @@
 
 #include "app_ui.h"
 #include "app.h"
+#include "app_link.h"
 #include "drv_oled.h"
 #include "drv_us.h"
 #include "drv_imu.h"
@@ -84,11 +85,16 @@ void app_ui_task(void)
             ui_mm_str(us_get_mm(US_CH_L), l), ui_mm_str(us_get_mm(US_CH_R), r));
   }
 
-  /* L2: 倾角 + 加速度模长 */
-  if (imu->valid != 0u) {
-    ui_line(2u, "T%3u |a%4umg", (unsigned)imu->tilt_deg, (unsigned)imu->acc_norm_mg);
-  } else {
-    ui_line(2u, "T -- |a --   ");
+  /* L2: 倾角 + 加速度模长 + 手机链路指示（P=心跳正常 L=曾连但超时 -=未见过） */
+  {
+    char lnk = (app_link_phone_alive() != 0u) ? 'P'
+               : ((app_link_phone_seen() != 0u) ? 'L' : '-');
+
+    if (imu->valid != 0u) {
+      ui_line(2u, "T%3u |a%4umg %c", (unsigned)imu->tilt_deg, (unsigned)imu->acc_norm_mg, lnk);
+    } else {
+      ui_line(2u, "T -- |a --   %c", lnk);
+    }
   }
 
   /* L3: 电池 */

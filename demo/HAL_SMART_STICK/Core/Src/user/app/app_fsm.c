@@ -136,6 +136,18 @@ void app_fsm_task(void)
   }
 }
 
+/**
+ * @brief 手机报告跌倒（协议 C,FALL）→ 走与本地跌倒检测完全相同的路径
+ * @note  来源差异只在日志；动作（刹车 + SOS 报警 + 进 SOS 态）完全一致。
+ */
+void app_fsm_fall_external(void)
+{
+  LOG_E(LOG_TAG, "FALL (phone report) -> SOS state");
+  (void)motor_stop(MOTOR_STOP_BRAKE);
+  app_alarm_fall_start();
+  fsm_enter(ST_ALARM_SOS);
+}
+
 err_t app_fsm_cmd(const char *cmd)
 {
   if (cmd == NULL) {
@@ -149,7 +161,8 @@ err_t app_fsm_cmd(const char *cmd)
     return ERR_OK;
   }
   if (strcmp(cmd, "guide stop") == 0) {
-    if (s_state == ST_ALARM_SOS) {
+    /* SOS 中必须先 clear；FAULT 只允许复位 —— 防止远程/控制台把故障态拉回 IDLE */
+    if ((s_state == ST_ALARM_SOS) || (s_state == ST_FAULT)) {
       return ERR_APP_STATE;
     }
     fsm_enter(ST_IDLE);

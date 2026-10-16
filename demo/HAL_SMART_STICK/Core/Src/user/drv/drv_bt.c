@@ -1,7 +1,7 @@
 /**
  * @file    drv_bt.c
- * @brief   蓝牙串口骨架实现
- * @version 0.1  (2026-09-24)
+ * @brief   蓝牙串口驱动实现（v2 M2：行回调钩子 + 非阻塞发送 + sim/raw 调试）
+ * @version 0.2  (2026-10-16)
  */
 #include <stdio.h>
 #include <string.h>
@@ -16,21 +16,25 @@
 
 #define BT_LINE_MAX   64u
 
-static uint8_t  s_ready;
-static uint8_t  s_echo;
-static char     s_line[BT_LINE_MAX];
-static uint8_t  s_len;
-static uint8_t  s_over;
-static uint32_t s_lines;
+static uint8_t      s_ready;
+static uint8_t      s_echo;
+static uint8_t      s_raw;            /* 1 = 逐行打印原始接收（调试手机协议用） */
+static char         s_line[BT_LINE_MAX];
+static uint8_t      s_len;
+static uint8_t      s_over;
+static uint32_t     s_lines;
+static bt_line_cb_t s_line_cb;        /* 上层（app_link）注册的行处理钩子 */
 
 err_t bt_init(void)
 {
-  s_ready = 1u;                      /* 端口由 bsp_uart_init 统一启动中断接收 */
-  s_echo  = 0u;
-  s_len   = 0u;
-  s_over  = 0u;
-  s_lines = 0u;
-  LOG_I(LOG_TAG, "skeleton ready: USART3 9600 (v1 has no phone protocol yet)");
+  s_ready   = 1u;                     /* 端口由 bsp_uart_init 统一启动中断接收 */
+  s_echo    = 0u;
+  s_raw     = 0u;
+  s_len     = 0u;
+  s_over    = 0u;
+  s_lines   = 0u;
+  s_line_cb = NULL;
+  LOG_I(LOG_TAG, "ready: USART3 9600 (async tx, line hook)");
   return ERR_OK;
 }
 
@@ -54,7 +58,7 @@ err_t bt_send(const char *s)
   if ((s_ready == 0u) || (s == NULL)) {
     return ERR_BT_UART;
   }
-  return bsp_uart_puts(UART_PORT_BT, s);
+  return bsp_uart_puts_async(UART_PORT_BT, s);
 }
 
 err_t bt_send_bytes(const uint8_t *data, uint16_t len)
@@ -62,7 +66,12 @@ err_t bt_send_bytes(const uint8_t *data, uint16_t len)
   if (s_ready == 0u) {
     return ERR_BT_UART;
   }
-  return bsp_uart_write(UART_PORT_BT, data, len);
+  return bsp_uart_write_async(UART_PORT_BT, data, len);
+}
+
+void bt_set_line_cb(bt_line_cb_t cb)
+{
+  s_line_cb = cb;
 }
 
 const char *bt_last_line(void)
@@ -81,16 +90,23 @@ uint32_t bt_line_count(void)
 }
 
 /**
- * @brief 一行接收完成后的钩子（v2 的手机协议从这里接）
- * @note  v1 只做：日志 + 可选回显
+ * @brief 一行接收完成后的钩子
+ * @note  链路：bsp_uart RX 中断 → bt_task 组行 → 本函数 → app_link（协议解析）
  */
 static void bt_on_line(const char *line)
 {
   s_lines++;
-  LOG_D(LOG_TAG, "rx[%lu]: %s", (unsigned long)s_lines, line);
+  if (s_raw != 0u) {
+    LOG_I(LOG_TAG, "rx[%lu]: %s", (unsigned long)s_lines, line);
+  } else {
+    LOG_D(LOG_TAG, "rx[%lu]: %s", (unsigned long)s_lines, line);
+  }
   if (s_echo != 0u) {
     (void)bt_send(line);
     (void)bt_send("\r\n");
+  }
+  if (s_line_cb != NULL) {
+    s_line_cb(line);
   }
 }
 
@@ -132,8 +148,9 @@ err_t bt_selftest(char *out, uint16_t n)
   if ((out == NULL) || (n == 0u)) {
     return ERR_PARAM;
   }
-  (void)snprintf(out, n, "OK: port up, rx=%lu bytes, %lu line(s)%s",
+  (void)snprintf(out, n, "OK: port up, rx=%lu bytes, %lu line(s), tx_drop=%lu%s",
                  (unsigned long)bt_rx_count(), (unsigned long)s_lines,
+                 (unsigned long)bsp_uart_tx_drop_count(UART_PORT_BT),
                  (s_echo != 0u) ? ", echo ON" : "");
   return ERR_OK;
 }
@@ -142,13 +159,14 @@ err_t bt_selftest(char *out, uint16_t n)
 static int cmd_bt(int argc, char **argv)
 {
   if (argc < 2) {
-    LOG_I(LOG_TAG, "usage: bt status | echo 0|1 | send <text>");
+    LOG_I(LOG_TAG, "usage: bt status | echo 0|1 | send <text> | sim <frame> | raw 0|1");
     return ERR_OK;
   }
   if (strcmp(argv[1], "status") == 0) {
-    LOG_I(LOG_TAG, "ready=%u rx=%lu lines=%lu echo=%u last='%s'",
+    LOG_I(LOG_TAG, "ready=%u rx=%lu lines=%lu echo=%u raw=%u tx_drop=%lu last='%s'",
           (unsigned)s_ready, (unsigned long)bt_rx_count(), (unsigned long)s_lines,
-          (unsigned)s_echo, s_line);
+          (unsigned)s_echo, (unsigned)s_raw,
+          (unsigned long)bsp_uart_tx_drop_count(UART_PORT_BT), s_line);
     return ERR_OK;
   }
   if (strcmp(argv[1], "echo") == 0) {
@@ -161,17 +179,37 @@ static int cmd_bt(int argc, char **argv)
     LOG_I(LOG_TAG, "echo %s", (s_echo != 0u) ? "on" : "off");
     return ERR_OK;
   }
+  if (strcmp(argv[1], "raw") == 0) {
+    int32_t v = 0;
+
+    if ((argc < 3) || (svc_shell_parse_i32(argv[2], &v) == 0u)) {
+      return ERR_SHELL_ARG;
+    }
+    s_raw = (v != 0) ? 1u : 0u;
+    LOG_I(LOG_TAG, "raw dump %s", (s_raw != 0u) ? "on" : "off");
+    return ERR_OK;
+  }
   if ((strcmp(argv[1], "send") == 0) && (argc >= 3)) {
     err_t e = bt_send(argv[2]);
 
     LOG_I(LOG_TAG, "send '%s' -> %s", argv[2], err_str(e));
     return ERR_OK;
   }
+  if ((strcmp(argv[1], "sim") == 0) && (argc >= 3)) {
+    /* 注入一行"手机帧"：走与真接收完全相同的回调链，用于无手机联调 */
+    LOG_I(LOG_TAG, "sim inject: %s", argv[2]);
+    if (s_line_cb != NULL) {
+      s_line_cb(argv[2]);
+    } else {
+      LOG_W(LOG_TAG, "no line callback registered");
+    }
+    return ERR_OK;
+  }
   return ERR_SHELL_ARG;
 }
 
 static const shell_cmd_t s_bt_cmds[] = {
-  { "bt", "bt status|echo 0|1|send S - bluetooth skeleton (USART3 9600)", cmd_bt }
+  { "bt", "bt status|echo 0|1|send S|sim F|raw 0|1 - USART3 9600 link driver", cmd_bt }
 };
 
 err_t bt_shell_register(void)

@@ -34,6 +34,7 @@ typedef struct {
   uint16_t      net_l;      /* 左净空 = max(0, mm_l - avoid_stop_mm)；无效 = 0（M3 选边用） */
   uint16_t      net_r;      /* 右净空；无效 = 0 */
   uint8_t       degraded;   /* 1 = 单侧长时间失效已被忽略（降级标志） */
+  uint8_t       fail_mask;  /* bit0 = 左前(US1)长时间失效，bit1 = 右前(US2)（M2 上报 E,USx_FAIL） */
 } avoid_out_t;
 
 void               app_avoid_task(void);        /* 20ms 周期任务 */

@@ -90,6 +90,24 @@ err_t app_guide_set(guide_cmd_t cmd)
   return ERR_UNSUPPORTED;
 }
 
+/**
+ * @brief 定时手动转向（shell `guide spin` 与手机协议 C,TURN 共用入口）
+ * @note  实际输出由 app_guide_task 在牵引状态下按限速执行；本函数只落参数。
+ *        时长/占空比按 shell 口径校验（100~5000ms / 0~1000），协议侧另有更严格门控。
+ */
+err_t app_guide_manual_spin(uint8_t dir_right, uint16_t ms, uint16_t duty)
+{
+  if ((ms < 100u) || (ms > 5000u) || (duty > 1000u)) {
+    return ERR_PARAM;
+  }
+  s_manual_cmd   = (dir_right != 0u) ? GUIDE_SPIN_RIGHT : GUIDE_SPIN_LEFT;
+  s_manual_duty  = duty;
+  s_manual_until = bsp_time_ms() + (uint32_t)ms;
+  LOG_I(LOG_TAG, "manual spin %s %ums duty=%u", (dir_right != 0u) ? "R" : "L",
+        (unsigned)ms, (unsigned)duty);
+  return ERR_OK;
+}
+
 /* ---------------- 内部：输出直行 ---------------- */
 static void guide_drive_straight(uint16_t scale, uint16_t limit)
 {
@@ -320,12 +338,10 @@ static int cmd_guide(int argc, char **argv)
     if ((ms < 100) || (ms > 5000) || (duty < 0) || (duty > 1000)) {
       return ERR_SHELL_ARG;
     }
-    s_manual_cmd  = ((argv[2][0] == 'L') || (argv[2][0] == 'l')) ? GUIDE_SPIN_LEFT
-                                                                : GUIDE_SPIN_RIGHT;
-    s_manual_duty = (uint16_t)duty;
-    s_manual_until = bsp_time_ms() + (uint32_t)ms;
-    LOG_I(LOG_TAG, "manual spin %s %ldms duty=%ld (clamped by motor_max_duty)",
-          (s_manual_cmd == GUIDE_SPIN_LEFT) ? "L" : "R", (long)ms, (long)duty);
+    if (app_guide_manual_spin((uint8_t)((argv[2][0] == 'R') || (argv[2][0] == 'r')),
+                              (uint16_t)ms, (uint16_t)duty) != ERR_OK) {
+      return ERR_SHELL_ARG;
+    }
     return ERR_OK;
   }
   return ERR_SHELL_ARG;

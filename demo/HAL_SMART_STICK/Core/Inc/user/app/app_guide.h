@@ -26,6 +26,9 @@ typedef enum {
 
 void        app_guide_task(void);              /* 50ms 周期任务 */
 err_t       app_guide_set(guide_cmd_t cmd);    /* 上层强制指令（shell / FSM） */
+err_t       app_guide_manual_spin(uint8_t dir_right, uint16_t ms, uint16_t duty);
+                                               /* 定时手动转向（shell spin / 协议 C,TURN），
+                                                * 仅设置覆盖标记，实际输出由 app_guide_task 执行 */
 guide_cmd_t app_guide_get(void);
 uint8_t     app_guide_is_moving(void);
 uint8_t     app_guide_is_detouring(void);

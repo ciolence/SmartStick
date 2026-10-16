@@ -73,6 +73,12 @@ typedef int32_t err_t;              /* 0 = 成功；负数 = 错误码 */
 #define ERR_SHELL_ARG       (-0x1802)   /* 参数个数 / 格式错 */
 #define ERR_SHELL_FULL      (-0x1803)   /* 行缓冲溢出 */
 
+/* ---------------- 手机链路 0x19xx（v2 M2，协议 v1.0） ---------------- */
+#define ERR_LINK_FRAME      (-0x1901)   /* 畸形帧（字段缺失 / 非法字符） */
+#define ERR_LINK_GATE       (-0x1902)   /* 命令被编译期门控关闭（CFG_ADV_GUIDE_EN=0） */
+#define ERR_LINK_STATE      (-0x1903)   /* 当前状态不允许该命令（A,<CMD>,ERR,2） */
+#define ERR_LINK_RANGE      (-0x1904)   /* 命令参数越界（A,<CMD>,ERR,3） */
+
 /* ---------------- 应用 0x20xx ---------------- */
 #define ERR_APP_STATE       (-0x2001)   /* 当前状态不允许该操作 */
 #define ERR_APP_NO_SENSOR   (-0x2002)   /* 依赖的传感器不可用 */
@@ -98,6 +104,7 @@ typedef enum {
   MOD_SHELL,
   MOD_FSM,
   MOD_ALM,
+  MOD_LINK,
   MOD_COUNT                     /* 必须放在最后 */
 } mod_t;
 

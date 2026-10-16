@@ -73,7 +73,9 @@ void app_avoid_task(void)
   s_out.mm_r     = (us_ch_active(US_CH_R) != 0u) ? us_get_mm(US_CH_R) : US_DIST_INVALID;
   s_out.net_l    = us_net_mm(s_out.mm_l);
   s_out.net_r    = us_net_mm(s_out.mm_r);
-  s_out.degraded = ((s_side_fail[US_CH_L] != 0u) || (s_side_fail[US_CH_R] != 0u)) ? 1u : 0u;
+  s_out.fail_mask = (uint8_t)(((s_side_fail[US_CH_L] != 0u) ? 0x01u : 0u) |
+                              ((s_side_fail[US_CH_R] != 0u) ? 0x02u : 0u));
+  s_out.degraded = (s_out.fail_mask != 0u) ? 1u : 0u;
 
   /* ---------- 全部无效：fail-safe ---------- */
   if (any_valid == 0u) {

@@ -12,6 +12,7 @@
 #include "app_fall.h"
 #include "app_guide.h"
 #include "app_alarm.h"
+#include "app_link.h"
 #include "svc_log.h"
 #include "svc_sched.h"
 #include "svc_shell.h"
@@ -180,6 +181,14 @@ void app_init(void)
     app_shell_reg(bt_shell_register(), "bt");
   }
 
+  /* 11b. 手机链路（v2 M2：协议 v1.0 挂在 bt 行回调上） */
+  e = app_link_init();
+  if (e != ERR_OK) {
+    err_record(MOD_LINK, e);
+  } else {
+    app_shell_reg(app_link_shell_register(), "link");
+  }
+
   /* 12. I²C 总线自检 + 挂总线设备（MPU6050 / QMC5883L / OLED） */
   (void)bsp_i2c_init();
   app_i2c_report();
@@ -233,11 +242,12 @@ void app_init(void)
   (void)svc_sched_add("batt",   app_batt_task, (uint32_t)g_cfg.batt_period_ms);
   (void)svc_sched_add("mag",    app_mag_task,   100u);
   (void)svc_sched_add("bt",     bt_task,        100u);
+  (void)svc_sched_add("link",   app_link_task,  200u);   /* 手机链路：P 帧 1Hz / 事件边沿 */
   (void)svc_sched_add("hb",     app_hb_task,    500u);   /* 心跳灯 1Hz */
 
   LOG_I(LOG_TAG, "app_init done: %u task(s), state=%s, detour=%ld",
         (unsigned)svc_sched_count(), app_fsm_state_str(), (long)g_cfg.detour_enable);
-  LOG_I(LOG_TAG, "tips: guide start|stop|status|detour 0|1|spin L|R [ms] | sys | us | imu | batt | key | mag | bt | motor | alarm | cfg | err | tasks");
+  LOG_I(LOG_TAG, "tips: guide start|stop|status|detour 0|1|spin L|R [ms] | sys | us | imu | batt | key | mag | bt | link | motor | alarm | cfg | err | tasks");
 
   /* 15. 就绪提示音（两短声）：听得见就说明蜂鸣器通路 OK */
   (void)alarm_play(ALARM_EV_BOOT_OK);
