@@ -37,7 +37,7 @@
 |------|------|-----------|------|------|
 | **调试串口 shell TX** | PA9 | USART1_TX | AF Push-Pull | 115200 8N1，接 USB-TTL 的 RX |
 | **调试串口 shell RX** | PA10 | USART1_RX | Input floating | 115200 8N1 |
-| **超声波 TRIG（HC-SR04 #1）** | PA0 | GPIO_Output（TIM2_CH1） | Push-Pull，初值 **LOW** | 10µs 高脉冲触发；**当前是模拟态，待 CubeMX 补配**（见 `CUBEMX_GUIDE.md` 4.10） |
+| **超声波 TRIG（HC-SR04 #1）** | PA0 | GPIO_Output（TIM2_CH1） | Push-Pull，初值 **LOW** | 10µs 高脉冲触发；**已按 `CUBEMX_GUIDE.md` 4.10 补配**（`HAL_OLED.ioc` 已含 `US1_TRIG`/`US1_ECHO`） |
 | **超声波 ECHO（HC-SR04 #1）** | PA1 | GPIO_Input + **EXTI1 双边沿**（TIM2_CH2） | **Pull-Down** | 5V ECHO **必须分压**（2.2kΩ 串 + 3.3kΩ 下拉）；TIM4 量脉宽 → 距离 = µs / 58 |
 | **USART2（v1 备用，不接线）** | PA2 / PA3 | USART2_TX / USART2_RX | AF Push-Pull / Input floating | 9600 8N1；**已预留给超声波 #2 的 TRIG/ECHO**（启用时关闭 USART2 即可） |
 | **蓝牙 TX** | PB10 | USART3_TX | AF Push-Pull | 9600 8N1，接模块 RXD |
@@ -99,7 +99,7 @@
 | **TIM3 通道映射** | CH3=PB0 / CH4=PB1（默认，无重映射） | 两路 PWM 同频（同一个 TIM3），**本项目正需要同频差速调速**，无需独立频率 |
 | **TIM4 用途** | 4 通道 16 位定时器 | 用于**微秒级计时基准**（超声波 Echo 测宽/超时），不占引脚 |
 | **TIM1 冲突** | PA8 是 TIM1_CH1，但 TIM1 不宜再分（本项目不用 TIM1） | 舵机预留先走**软件 PWM**；若后期要硬件 PWM，改挂 PA5（TIM2_CH1） |
-| **PA0/PA1 复用** | TIM2_CH1/CH2、EXTI0/1、ADC_IN0/1 | 第二路超声波预留：Trig 当普通输出，Echo 走 TIM2_CH2 输入捕获或 EXTI 双边沿 + TIM4 计时 |
+| **PA0/PA1 复用** | TIM2_CH1/CH2、EXTI0/1、ADC_IN0/1 | 已用于**超声波 #1**：Trig=PA0（普通输出）、Echo=PA1（EXTI1 双边沿 + TIM4 计时）；**第二路超声波预留见 PA2/PA3**（USART2 默认组，启用时关闭 USART2） |
 | **PB2 = BOOT1** | 默认已下拉，可用作 GPIO 但会影响启动模式 | **保持不用**（留作可靠启动） |
 | **PC13/PC14/PC15** | PC13 驱动能力弱（≤3mA），PC14/15 是 LSE 晶振脚 | PC13 只驱动 LED；PC14/PC15 接板载 8MHz 晶振（HSE）**禁改** |
 
@@ -191,7 +191,7 @@
 
 | 预留项 | 位置 | 状态 | 启用方式 |
 |--------|------|------|----------|
-| **第二路超声波** | PA0(Trig) / PA1(Echo) | 引脚与驱动均已预留 | 装模块后把 `CFG_US_SECOND_EN` 置 1；驱动程序同一份代码双实例 |
+| **第二路超声波** | PA2(Trig) / PA3(Echo，需关闭 USART2) | 引脚与驱动均已预留 | 装模块后把 `CFG_US_SECOND_EN` 置 1；驱动程序同一份代码双实例 |
 | **QMC5883L** | I²C1（0x0D） | 物理安装，软件留接口 | 已分配，可直接读数据；不做航向业务 |
 | **蓝牙** | USART3（PB10/PB11） | 引脚 + 驱动骨架 | 装模块即用（shell 可从蓝牙进） |
 | **ESP8266/WiFi/4G（v2）** | **无空闲 UART** | ⚠️ 未来需重新分配 | 备选：改用 USART2 或降级蓝牙；也可上 SPI 模块（PA5/PA6/PA7 空闲） |
@@ -253,4 +253,4 @@
 **未配置项（有意保留，非遗漏）：**
 
 - [ ] 备用按键 KEY3/KEY4（PB4/PB5）—— v1 只用 2 键（见 2.2 #9），需要时补配并重新生成
-- [ ] 超声波 Trig/Echo 备用脚 PA0/PA1 —— 当前为模拟态；若到货模块不是 UART 型，需补配（GPIO 输出 + TIM2_CH2 输入捕获）
+- [x] 超声波 Trig/Echo 脚 PA0/PA1 —— 型号定为 HC-SR04（Trig/Echo 型）；**已补配**（`CUBEMX_GUIDE.md` 4.10：PA0=`US1_TRIG` / PA1=`US1_ECHO`，EXTI1 双边沿 + 下拉）

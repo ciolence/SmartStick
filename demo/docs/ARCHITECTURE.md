@@ -528,7 +528,7 @@ motor_set(MOTOR_L, DIR_FWD, duty_l);  motor_set(MOTOR_R, DIR_FWD, duty_r);
 
 | 扩展 | 预留位置 | 启用方式 |
 |---|---|---|
-| 第二路超声波（左右判定） | `drv_us` 支持双实例；`app_avoid` 预留左右字段 | `CFG_US_SECOND_EN=1`，PA0/PA1 接线 |
+| 第二路超声波（左右判定） | `drv_us` 支持双实例；`app_avoid` 预留左右字段 | `CFG_US_SECOND_EN=1`，PA2/PA3 接线（v2 启用时撤销 USART2） |
 | 差速转向 / 绕行 | `guide_cmd()` 的 `SPIN/ARC/TURN_TO` | `CFG_ADV_GUIDE_EN=1`（策略需先与用户确认） |
 | 航向闭环 | `drv_mag` 校准后的 `heading` 字段 | 阶段 4 已备；`app_guide` 里 `TURN_TO` 直接用 |
 | 手机上报（蓝牙业务） | `drv_bt` 的 `bt_on_line()` 钩子 | v2 定义协议后接 |
