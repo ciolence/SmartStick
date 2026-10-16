@@ -239,23 +239,27 @@ v1 实际可用按键 **2 个**：`SOS_KEY`(PA11)、`MODE_KEY`(PA12)；`KEY3`(PB
 
 ### 6.3 任务表（`svc_sched.c` 里的一张静态表）
 
-**已落地（2026-09-24，`app.c` 里注册的 11 个任务）：**
+**当前已落地（v2 M2 后 `app.c` 里注册的 17 个任务）：**
 
 | 任务 | 周期 | 归属 | 做什么 |
 |---|---|---|---|
 | `shell` | 10 ms | svc_shell | 从环形缓冲取字节 → 行编辑 → 命令分发 |
 | `motor` | 10 ms | drv_motor | 推进软启动斜坡 + 换向保护计时 |
 | `alarm` | 10 ms | drv_alarm | 报警 pattern 相位推进（蜂鸣/振动各自计数） |
-| `us` | 20 ms | drv_us | 消化 EXTI 时间戳 → mm + 3 点中值滤波；**按 `us_period_ms`(80ms) 节流触发**（HC-SR04 要求 ≥60ms） |
+| `us` | 20 ms | drv_us | 消化 EXTI 时间戳 → mm + 中值滤波；**按 `us_period_ms`(80ms) 节流、双路交替触发** |
 | `key` | 20 ms | drv_key | 去抖（`key_debounce_ms`）+ 短按/长按/超长按事件 |
 | `imu` | 20 ms | drv_imu | 读 14 字节 → 整数换算 → 模长/倾角指标（50Hz） |
+| `fsm` | 20 ms | app_fsm | 全局状态迁移（按键/跌倒/超声波失效降级） |
+| `avoid` | 20 ms | app_avoid | 双路避障分级（L0~L3 + 回滞 + 单侧降级） |
+| `fall` | 20 ms | app_fall | 跌倒检测（自由落体 → 冲击 → 姿态确认） |
+| `guide` | 50 ms | app_guide | 牵引输出（直行分级调速 + 绕行状态机） |
+| `palm` | 100 ms | app_alarm | 报警策略（等级 → 蜂鸣/振动 pattern） |
 | `ui` | 200 ms | app_ui | 重建 4 行文本 → 只在有脏页时刷新（每次 ≤2 页） |
 | `batt` | 500 ms | drv_batt | ADC 轮询 + 8 点滑动平均 + 两级阈值 |
 | `mag` | 100 ms | drv_mag | 读磁场（P2）+ 校准极值采集 |
-| `bt` | 100 ms | drv_bt | 蓝牙收行（P2 骨架，`bt_on_line()` 钩子待接协议） |
+| `bt` | 100 ms | drv_bt | 蓝牙收行 → `bt_on_line()` → `app_link` 协议解析（v2 M2 起） |
+| `link` | 200 ms | app_link | 手机链路：P 帧 1Hz / E 事件边沿 / 心跳超时判定（v2 M2） |
 | `hb` | 500 ms | app | 心跳灯翻转（1Hz，不依赖串口的"活着"证据） |
-
-**阶段 4-D 待加（业务层）：** `fall_task`(20ms)、`avoid_task`(20ms)、`guide_task`(50ms)、`fsm`(状态迁移)。
 
 > 调度器实现：`for each task: if (now - last >= period) { last += period; fn(); }` —— 无阻塞、无优先级反转、可读性最好。单轮总耗时估算 < 3ms。
 
@@ -504,7 +508,8 @@ motor_set(MOTOR_L, DIR_FWD, duty_l);  motor_set(MOTOR_R, DIR_FWD, duty_r);
 | `cfg list` / `cfg get <k>` / `cfg set <k> <v>` | 参数查看/修改 | `cfg set CFG_AVOID_STOP_MM 500` |
 | `log <0-4>` | 切换日志级别 | `log 3` |
 | `err` | 显示最近错误与各模块错误计数 | `err` |
-| `bt` | 蓝牙收发测试（回显） | `bt echo on` |
+| `bt` | 蓝牙收发测试 / 协议调试 | `bt echo on`、`bt raw 1`、`bt sim C,HB` |
+| `link stat` | 手机链路计数/心跳/事件状态（v2 M2） | `link stat` |
 | `reset` | 软复位 | `reset` |
 
 ---
@@ -531,7 +536,7 @@ motor_set(MOTOR_L, DIR_FWD, duty_l);  motor_set(MOTOR_R, DIR_FWD, duty_r);
 | 第二路超声波（左右判定） | `drv_us` 双通道交替触发；`app_avoid` 输出 `mm_l/mm_r/net_l/net_r`（v2 M1 已落地）；选边逻辑 v2 M3 | 运行时 `us_second_en`（默认 1）；PA2/PA3 已接，USART2 已移除 |
 | 差速转向 / 绕行 | `guide_cmd()` 的 `SPIN/ARC/TURN_TO` | `CFG_ADV_GUIDE_EN=1`（策略需先与用户确认） |
 | 航向闭环 | `drv_mag` 校准后的 `heading` 字段 | 阶段 4 已备；`app_guide` 里 `TURN_TO` 直接用 |
-| 手机上报（蓝牙业务） | `drv_bt` 的 `bt_on_line()` 钩子 | v2 定义协议后接 |
+| 手机上报（蓝牙业务） | `drv_bt` 行钩子 + `app_link` 协议层（**v2 M2 已落地**，协议 v1.0 见 WORKFLOW_V2 §7） | 直接可用；`link stat` / `bt sim` 调试 |
 | 参数掉电保存 | `svc_cfg` 的 `cfg_save()/cfg_load()`（使用 Flash 最后一页 0x0800FC00） | 编译开关 `CFG_ENABLE_NV_SAVE`（**v1 默认关**，避免误写 Flash；标定完成后再开） |
 | 4G/WiFi、GPS、语音 | 无 UART 余量（见 PINOUT 风险 R7） | v2 重新规划引脚 |
 | 舵机云台扫描 | PA8 软件 PWM（或 PA5 硬件 PWM） | v2 |

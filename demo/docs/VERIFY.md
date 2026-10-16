@@ -1,6 +1,6 @@
 # VERIFY.md — 上电验证 SOP（智能盲杖 Demo v1）
 
-> 阶段 5 产出物；**v2 M1 已扩展双超声波步骤**（见 §7）。配套固件：`demo/HAL_SMART_STICK`（UV4 编译 0 Error / 0 Warning，Flash ≈ 49.2 KB / RAM 4.9 KB，v2 M1 构建）。
+> 阶段 5 产出物；**v2 M1 已扩展双超声波步骤**（见 §7）；**v2 M2 已扩展手机链路步骤**（见 §10）。配套固件：`demo/HAL_SMART_STICK`（UV4 编译 0 Error / 0 Warning，Flash ≈ 52.9 KB / RAM 5.6 KB，v2 M2 构建）。
 > **用法：从上往下按单执行，每步都写明了「做什么 / 看到什么算通过 / 不通时先查什么」。**
 > 任何一步卡住，把该步的命令输出 + `status` / `err` 两行结果发我即可远程定位。
 >
@@ -70,7 +70,7 @@ oled stat        → present=1
 oled test        → 屏上出现 4 行测试文本
 ```
 **通过标准**：4 行文字清晰、不左右错位（若整体错位 2 列 → 实物是 SH1106，告诉我，我把 `drv_oled.c` 的 `OLED_COL_OFFSET` 改 2）。
-上电时也应先看到开机屏，随后进入实时仪表盘：第 1 行 `IDLE L0456 R----`（状态 + 双路距离，`----` = 该路无效/未启用），第 4 行 `UL+ UR+ E0`（双路在线指示 + 错误计数）。
+上电时也应先看到开机屏，随后进入实时仪表盘：第 1 行 `IDLE L0456 R----`（状态 + 双路距离，`----` = 该路无效/未启用），第 2 行末位为**链路指示**（`P`=手机心跳正常 / `L`=曾连接但心跳超时 / `-`=本次上电未见过手机），第 4 行 `UL+ UR+ E0`（双路在线指示 + 错误计数）。
 
 ---
 
@@ -159,14 +159,57 @@ mag cal stop     → 打印偏移与范围
 
 ---
 
-## 10. 蓝牙（可选，装了模块再做）
+## 10. 手机链路（蓝牙 + 协议 v1.0，v2 M2）
 
-1. 手机装串口助手（BLE 用 HC-05 需配对），9600 8N1
-2. ```
-   bt status
-   bt echo 1
-   ```
-3. 手机发 `hello` → 串口里出现 `[D][BT  ] rx[1]: hello`，并原样回到手机
+> 帧格式全文见 `WORKFLOW_V2.md` §7。手机端任意串口 App（9600 8N1，帧末带回车）即可；
+> **没手机也能验**：`bt sim <帧>` 走与真接收完全相同的解析链。
+
+### 10.1 基础收发
+
+```
+bt status                → ready=1 rx=… tx_drop=0
+bt echo 1                → 回显开
+```
+1. 手机发 `hello` → 串口出现 `[D][BT  ] rx[1]: hello`，并原样回到手机
+2. `bt raw 1` → 之后每个接收行以 `[I]` 级别显示（对协议时打开，平时关闭省噪音）
+
+### 10.2 免手机联调（bt sim 注入 + link stat）
+
+```
+bt sim C,HB
+link stat                → phone=seen，last rx: 'C,HB'
+```
+**通过标准**：`phone=seen`；等 `link_hb_timeout_ms`（默认 10s）无新 HB → 日志 `[W][LNK ] phone heartbeat lost`，OLED 第 2 行末位由 `P` 变 `L`，**牵引/避障行为完全不变**；再 `bt sim C,HB` → 日志 `recovered`，`P` 恢复。
+
+### 10.3 P 帧（1Hz 遥测）
+
+- 用 USB-TTL 接蓝牙口（9600）或手机 App 观察：每秒一行 `P,<ms>,<usl>,<usr>,<lvl>,<st>,<mv>,<ev>,<errc>`
+- 没有收发器时：`link stat` 看 `tx=` 计数**每秒 +1**（>0 且无失败即发出）
+- 校验：`usl/usr` 与 `us` 命令读数一致（无效 = `65535`）；`lvl` 随避障等级 0~3；`st` 随状态机 2 IDLE/3 GUIDE/4 SOS/5 DEGR/6 FAULT；`mv` 与 `batt` 一致
+
+### 10.4 E 事件帧（边沿触发）
+
+挡住左前探头 3s（`us_fail_degrade_ms`）→ 串口/手机应收到 `E,US1_FAIL`（只发一次，恢复再失效才再发）；`bt sim C,FALL` → 立即收到 `E,FALL`；清除报警后下一次状态变化才复位。
+
+### 10.5 C 命令与 A 应答（逐条验）
+
+| 注入命令 | 预期应答 | 预期行为 |
+|---|---|---|
+| `bt sim C,HB` | （无应答） | `link stat` phone=seen |
+| `bt sim C,STOP` | `A,STOP,OK` | 牵引停止回 IDLE；SOS 中 → `A,STOP,ERR,2` |
+| `bt sim C,CLEAR` | `A,CLEAR,OK` | 等同 SOS 长按 3s，清除报警 |
+| `bt sim C,MUTE,1` | `A,MUTE,OK` | 报警静音（OLED 显示 MUTE） |
+| `bt sim C,MUTE,9` | `A,MUTE,ERR,3` | 参数越界 |
+| `bt sim C,FALL` | `A,FALL,OK` | **进入 SOS 循环报警**（等同本机跌倒），`C,CLEAR` 可解除 |
+| `bt sim C,TURN,L,500,400` | `A,TURN,ERR,1` | 默认编译门控关闭（`CFG_ADV_GUIDE_EN=0`），不执行转向 |
+| `bt sim C,MUTE,x` | `A,MUTE,ERR,3` | 畸形字段 |
+| `bt sim XYZ` | （无应答） | 非 C 帧，`link stat` unknown+1 |
+
+> `C,TURN` 完整功能要改 `cfg.h` 的 `CFG_ADV_GUIDE_EN` 为 1 重新编译（M5 导航优化时启用），且要求状态 = GUIDE、时长 ≤ `link_turn_max_ms`、占空 ≤ `motor_max_duty`。
+
+### 10.6 长稳（可选）
+
+`bt raw 1` + `link stat` 空跑 10 分钟：`tx_fail=0`、`bad/unknown` 不增长（除人为注入）、`tx_drop=0`（`bt status` 里）。
 
 ---
 
@@ -278,5 +321,5 @@ tasks
 2. **超声波对软质/斜面反射差**（布料、草丛、斜墙）→ 会显示 invalid；此时系统按"有障碍"处理（fail-safe）。
 3. **参数掉电丢失**（v1 不写 Flash）：`cfg save` 返回 UNSUPPORTED 是预期行为；重启回到默认值。
 4. **绕行是"试探式"**：v1 固件按单路前向传感器设计，绕行可能来回试；**v2 M1 已装双路**（两侧净空可比较），选边转向在 v2 M3 落地。
-5. **蓝牙 v1 只有骨架**：无手机协议，只有回显/收发测试。
+5. **蓝牙协议 v1.0 已实现**（v2 M2）：手杖每秒上报 P 帧、事件 E 帧、命令应答 A 帧；**手机心跳丢失只提示（OLED `L` + 日志），不改变任何本地行为**——本地避障/跌倒/报警不依赖蓝牙（安全总则）。
 6. **L298N 有约 2V 压降**：12.6V 满电时电机实际约 10.6V，转速略低于标称，属正常。

@@ -185,15 +185,18 @@
 | `us_side_min_clear_mm` | 600 | 0~5000 | 选边时该侧须达到的最小净空（M3 用） |
 | `us_fail_degrade_ms` | 3000 | 500~30000 | 单侧失效判降级时间 |
 
-### 6.3 蓝牙链路与协议（M2）
+### 6.3 蓝牙链路与协议（M2）—— **已实现（2026-10-16）**
 
 | 项 | 内容 |
 |---|---|
-| `drv_bt` 重构 | 行接收不再被 shell 清空；保留 64 字节行缓冲；`bt_on_line()` 交给 `app_link` |
-| 新模块 `app_link` | 协议解析/组帧、心跳（手杖 1Hz `P` 帧；手机 3s `C,HB`）、掉线判定（双向 5s/10s 阈值，**仅提示**）、命令分发（`C,STOP/CLEAR/MUTE/FALL/TURN/HB`）、事件推送（报警层挂钩） |
-| 新任务 | `link` 200ms（任务数 16 → 17，上限 20） |
-| shell 调试 | `link stat`（计数/计时/掉线标志）、`bt sim "<frame>"`（注入模拟手机帧）、`bt raw on|off` |
-| 错误码 | 复用既有段位，新增链路相关错误码若干（`err.h`） |
+| `drv_bt` 重构 | 行接收不再被 shell 清空；保留 64 字节行缓冲；`bt_on_line()` 交给 `app_link`（新增 `bt_set_line_cb()` 行回调钩子）；发送改**非阻塞**（`bsp_uart` 新增 TX 环形缓冲 256B + `HAL_UART_Transmit_IT` 逐字节续发——9600 下 64B 帧 ≈ 67ms，原阻塞写 20ms 超时会丢帧） |
+| 新模块 `app_link` | 协议解析/组帧、心跳（手杖 `P` 帧默认 1Hz；手机 3s `C,HB`）、掉线判定（超时 `link_hb_timeout_ms` 默认 10s，**仅提示**：日志 + OLED 第 2 行 `L`）、命令分发（`C,STOP/CLEAR/MUTE/FALL/TURN/HB`）、事件推送（`E` 帧边沿触发） |
+| 新任务 | `link` 200ms（任务数 17，上限 20） |
+| shell 调试 | `link stat`（计数/计时/掉线标志/fail_mask）、`bt sim <帧>`（注入模拟手机帧，走同一解析链）、`bt raw 0|1`（原始行转 INFO） |
+| 错误码 | `ERR_LINK_FRAME/GATE/STATE/RANGE`（0x19xx）+ `MOD_LINK`（`err.h`/`err.c`） |
+| 新增参数 | `link_tx_period_ms`=1000（200~5000）/ `link_hb_timeout_ms`=10000（2000~60000）/ `link_turn_max_ms`=1500（100~3000） |
+| 门控 | `C,TURN` 三重门控：`CFG_ADV_GUIDE_EN`=0 → `A,TURN,ERR,1`；状态 ≠ GUIDE → `ERR,2`；时长/占空越界 → `ERR,3`（`app_guide_manual_spin()` 为 shell `guide spin` 与协议共用入口） |
+| 安全性 | `C,FALL` 走 `app_fsm_fall_external()`（与本地跌倒同路径：刹车 + SOS + 进 SOS 态）；`guide stop` 在 SOS/FAULT 下拒绝（ERR,2），FAULT 只允许复位 |
 
 ### 6.4 绕行选边（M3）
 
@@ -333,16 +336,16 @@ C,TURN,L,500,300  →  A,TURN,ERR,1   (gate 关闭)
 
 1. `us` 双路读数 / `us2` 单测 / 遮挡与环境光干扰 —— **已写入 VERIFY §7（M1）**
 2. 双路串扰检查（同时遮挡 vs 交替遮挡）—— **已写入 VERIFY §7（M1）**
-3. 单侧拔线 → `E,US1_FAIL` / 降级标志 / L3 触发条件 —— 固件侧已实现（`app_avoid` 降级标志）；`E,USx_FAIL` 上报并入 M2
+3. 单侧拔线 → `E,US1_FAIL` / 降级标志 / L3 触发条件 —— **已实现并入 VERIFY §10.4（M2）**
 4. 分压电平确认（US2 ECHO ≤3.3V）—— **已写入 VERIFY §7/§0 接线核对（M1）**
-5. BT 配对/AT 配置确认（名称/PIN/波特率）
-6. P 帧 1Hz 稳定性（连续 10 分钟无丢帧统计）
-7. 事件推送时序（FALL/STOP/LOW_BATT）
-8. `C,STOP/CLEAR/MUTE/FALL` 逐一验证
-9. 断链 5s/10s 双向判定与恢复
-10. `C,TURN` 门控与钳位（默认关时应返回 `ERR,1`）
-11. 绕行选边三种场景
-12. 手机端：跌倒链路端到端、多 ROM 连续运行 2h
+5. BT 配对/AT 配置确认（名称/PIN/波特率）—— 硬件装配后补（命令已备）
+6. P 帧 1Hz 稳定性（连续 10 分钟无丢帧统计）—— **已写入 VERIFY §10.6（M2）**
+7. 事件推送时序（FALL/STOP/LOW_BATT）—— **已写入 VERIFY §10.4（M2）**
+8. `C,STOP/CLEAR/MUTE/FALL` 逐一验证 —— **已写入 VERIFY §10.5（M2）**
+9. 断链 10s 判定与恢复 —— **已实现并入 VERIFY §10.2（M2，仅提示不改变行为）**
+10. `C,TURN` 门控与钳位（默认关时应返回 `ERR,1`）—— **已写入 VERIFY §10.5（M2）**
+11. 绕行选边三种场景 —— M3
+12. 手机端：跌倒链路端到端、多 ROM 连续运行 2h —— M4/M6
 
 ### 10.2 演示脚本（草案，M6 完善）
 
