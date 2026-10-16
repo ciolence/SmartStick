@@ -441,14 +441,14 @@ motor_set(MOTOR_L, DIR_FWD, duty_l);  motor_set(MOTOR_R, DIR_FWD, duty_r);
 **状态机**（`app_guide.c`，50ms 步进；只有 `detour_enable=1` 才可能启动）：
 
 ```
-            遇障停车 ≥ avoid_stuck_ms
-  GUIDE ───────────────────────► DT_SPIN  (原地转向 detour_spin_ms，速度 detour_spin_duty)
-                                     │ 时间到
-                                     ▼
-                                  DT_PROBE (直行试探 detour_fwd_ms，速度 = base × 60%)
-                                     │ 时间到 或 前方又贴近(L2)
-                                     ├─ 距离 ≥ detour_recheck_mm → 回直行（attempts 清零）
-                                     └─ 否则 attempt++ → 换方向 → 回 DT_SPIN
+            遇障停车 ≥ avoid_stuck_ms      ★v2 M3：双路有效时先选边
+  GUIDE ───────────────────────► [guide_choose_dir] ──► DT_SPIN (原地转向 detour_spin_ms，速度 detour_spin_duty)
+                                                          │ 时间到
+                                                          ▼
+                                                       DT_PROBE (直行试探 detour_fwd_ms，速度 = base × 60%)
+                                                          │ 时间到 或 前方又贴近(L2)
+                                                          ├─ 距离 ≥ detour_recheck_mm → 回直行（attempts 清零）
+                                                          └─ 否则 attempt++ → 换方向 → 回 DT_SPIN（翻转规则不变）
   尝试次数 > detour_retry → 停车 + 冷却 detour_cooldown_ms（由报警层提示）
 ```
 
@@ -468,7 +468,7 @@ motor_set(MOTOR_L, DIR_FWD, duty_l);  motor_set(MOTOR_R, DIR_FWD, duty_r);
 | 3 | `guide detour 1` | 打开绕行，用 `guide status` 看 `detour=spin/probe`、`attempts` |
 | 4 | `cfg list` | 调好后记录下来（v1 参数掉电丢失） |
 
-**v2 进展**：第二路超声波（PA2/PA3）已于 **v2 M1 装好并双路测距**（`us_second_en` 运行时开关）；下一步（v2 M3）把 `DT_SPIN` 的"固定方向"改为"比较左右净空（`avoid_out_t.net_l/net_r`）后选边"（参数 `us_side_max_diff_mm` / `us_side_min_clear_mm`），`GUIDE_ARC_LEFT/RIGHT` 枚举已预留。
+**v2 进展**：第二路超声波（PA2/PA3）已于 **v2 M1 装好并双路测距**；**v2 M3 选边已落地**（2026-10-16，`app_guide.c` 的 `guide_choose_dir()`）：新绕行启动时比较左右净空（`avoid_out_t.net_l/net_r`），"明显更空"侧（差 > `us_side_max_diff_mm` 且净空 ≥ `us_side_min_clear_mm`）优先转向；无明显差异维持上次方向；单侧失效/任一侧无读数退回 v1 固定方向；重试翻转规则不变；每次选边记录两侧读数与判定（`guide status` 增补 `sides:` 行）。`GUIDE_ARC_LEFT/RIGHT` 枚举仍预留。
 
 ---
 
@@ -533,7 +533,7 @@ motor_set(MOTOR_L, DIR_FWD, duty_l);  motor_set(MOTOR_R, DIR_FWD, duty_r);
 
 | 扩展 | 预留位置 | 启用方式 |
 |---|---|---|
-| 第二路超声波（左右判定） | `drv_us` 双通道交替触发；`app_avoid` 输出 `mm_l/mm_r/net_l/net_r`（v2 M1 已落地）；选边逻辑 v2 M3 | 运行时 `us_second_en`（默认 1）；PA2/PA3 已接，USART2 已移除 |
+| 第二路超声波（左右判定） | `drv_us` 双通道交替触发；`app_avoid` 输出 `mm_l/mm_r/net_l/net_r`（v2 M1 已落地）；选边逻辑 v2 M3 已落地（`guide_choose_dir`） | 运行时 `us_second_en`（默认 1）；PA2/PA3 已接，USART2 已移除 |
 | 差速转向 / 绕行 | `guide_cmd()` 的 `SPIN/ARC/TURN_TO` | `CFG_ADV_GUIDE_EN=1`（策略需先与用户确认） |
 | 航向闭环 | `drv_mag` 校准后的 `heading` 字段 | 阶段 4 已备；`app_guide` 里 `TURN_TO` 直接用 |
 | 手机上报（蓝牙业务） | `drv_bt` 行钩子 + `app_link` 协议层（**v2 M2 已落地**，协议 v1.0 见 WORKFLOW_V2 §7） | 直接可用；`link stat` / `bt sim` 调试 |
