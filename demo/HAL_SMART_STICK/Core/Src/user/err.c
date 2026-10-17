@@ -71,6 +71,7 @@ static const err_map_t s_err_map[] = {
   /* 配置 */
   { ERR_CFG_KEY,        "CFG_KEY"       },
   { ERR_CFG_RANGE,      "CFG_RANGE"     },
+  { ERR_CFG_RELATION,   "CFG_RELATION"  },
   { ERR_CFG_SAVE,       "CFG_SAVE"      }
 };
 

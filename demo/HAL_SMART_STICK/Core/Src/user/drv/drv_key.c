@@ -12,7 +12,6 @@
 #include "bsp_gpio.h"
 #include "bsp_time.h"
 #include "cfg.h"
-#include "Delay.h"
 
 #define LOG_TAG "KEY "
 
@@ -31,6 +30,16 @@ typedef struct {
 } key_st_t;
 
 static key_st_t s_key[KEY_ID_MAX];
+
+/* ---- 非阻塞监视（shell: key mon） ---- */
+#define KEY_MON_PERIOD_MS  200u
+#define KEY_MON_MAX        40
+static uint8_t  s_mon_active;
+static uint8_t  s_mon_cnt;              /* 0 = 持续，直到下一次 key 查询 */
+static uint32_t s_mon_idx;
+static uint32_t s_mon_next_ms;
+
+static void key_mon_service(void);      /* 由 key_update 推进，命令内不等待 */
 
 const char *key_id_name(key_id_t id)
 {
@@ -118,6 +127,7 @@ err_t key_update(void)
       }
     }
   }
+  key_mon_service();
   return ERR_OK;
 }
 
@@ -159,31 +169,54 @@ err_t key_selftest(char *out, uint16_t n)
 
 /* ==================== shell 命令 ==================== */
 /* key          打印当前电平与事件计数
- * key mon [n]  连续打印 n 次（默认 10，最多 40），间隔 200ms —— 按着键就能看到 down
+ * key mon [n]  按 200ms 间隔打印（默认 10，最多 40；0 = 持续），非阻塞 —— 按着键就能看到 down
  */
+/* 打印一帧按键状态并推进计数；由 key_update 或命令入口调用 */
+static void key_mon_emit(void)
+{
+  LOG_I(LOG_TAG, "[%lu] SOS=%s MODE=%s", (unsigned long)s_mon_idx,
+        key_is_down(KEY_ID_SOS) ? "DOWN" : "up",
+        key_is_down(KEY_ID_MODE) ? "DOWN" : "up");
+  s_mon_idx++;
+
+  if ((s_mon_cnt != 0u) && (s_mon_idx >= (uint32_t)s_mon_cnt)) {
+    s_mon_active = 0u;                   /* 有限次数：打完自动停 */
+  } else {
+    s_mon_next_ms = bsp_time_ms();       /* 0 = 持续，直到下一次 key 查询 */
+  }
+}
+
+static void key_mon_service(void)
+{
+  if ((s_mon_active == 0u) ||
+      (bsp_time_expired(s_mon_next_ms, KEY_MON_PERIOD_MS) == 0u)) {
+    return;
+  }
+  key_mon_emit();
+}
+
 static int cmd_key(int argc, char **argv)
 {
   uint8_t i;
 
   if ((argc >= 2) && (strcmp(argv[1], "mon") == 0)) {
     int32_t cnt = 10;
-    int32_t k;
 
     if ((argc >= 3) && (svc_shell_parse_i32(argv[2], &cnt) == 0u)) {
       return ERR_SHELL_ARG;
     }
-    if (cnt < 1) { cnt = 1; }
-    if (cnt > 40) { cnt = 40; }
+    if (cnt < 0) { cnt = 1; }            /* 负数按旧行为按 1 次处理 */
+    if (cnt > (int32_t)KEY_MON_MAX) { cnt = (int32_t)KEY_MON_MAX; }
 
-    for (k = 0; k < cnt; k++) {
-      LOG_I(LOG_TAG, "[%ld] SOS=%s MODE=%s", (long)k,
-            key_is_down(KEY_ID_SOS) ? "DOWN" : "up",
-            key_is_down(KEY_ID_MODE) ? "DOWN" : "up");
-      Delay_ms(200u);
-    }
+    s_mon_cnt     = (uint8_t)cnt;
+    s_mon_idx     = 0u;
+    s_mon_active  = 1u;
+    s_mon_next_ms = bsp_time_ms();
+    key_mon_emit();                      /* 立即打第 0 帧，后续由 key_update 推进 */
     return ERR_OK;
   }
 
+  s_mon_active = 0u;                     /* 单次查询：顺带停止后台监视 */
   for (i = 0u; i < (uint8_t)CFG_KEY_COUNT; i++) {
     LOG_I(LOG_TAG, "%s : %s  short=%lu long=%lu vlong=%lu", key_id_name((key_id_t)i),
           key_is_down((key_id_t)i) ? "DOWN" : "up",
@@ -194,7 +227,7 @@ static int cmd_key(int argc, char **argv)
 }
 
 static const shell_cmd_t s_key_cmds[] = {
-  { "key", "key | key mon [n]         - key states and event counters", cmd_key }
+  { "key", "key | key mon [n=10]      - key states (0=continuous)", cmd_key }
 };
 
 err_t key_shell_register(void)

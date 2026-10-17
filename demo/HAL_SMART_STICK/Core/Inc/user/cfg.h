@@ -67,7 +67,7 @@ typedef struct {
   int32_t detour_fwd_ms;         /* 900   转向后直行试探时长 */
   int32_t detour_retry;          /* 3     单侧最多试探次数（超过则报警停车） */
   int32_t detour_cooldown_ms;    /* 3000  两次绕行之间的最短间隔 */
-  int32_t detour_recheck_mm;     /* 600   认为"前方已通"的距离门限（应 > stop+hyst） */
+  int32_t detour_recheck_mm;     /* 600   认为"前方已通"的距离门限（应 ≥ stop+hyst；判通为 ≥ 门限） */
 
   /* 牵引（占空比刻度 0~1000） */
   int32_t guide_base_duty;       /* 600   直行基础速度 */
@@ -121,7 +121,14 @@ extern cfg_t g_cfg;
 void  cfg_load_defaults(void);                       /* 上电调用：写入默认值 */
 
 void  cfg_init(void);
-err_t cfg_set(const char *key, int32_t value);       /* 带范围校验 */
+
+/* 交叉关系约束（cfg_set 原子校验，非法修改被拒绝）：
+ *   motor_min_duty <= motor_max_duty
+ *   avoid_stop_mm < avoid_slow_mm
+ *   batt_crit_mv < batt_low_mv
+ *   detour_recheck_mm >= avoid_stop_mm + avoid_hyst_mm
+ */
+err_t cfg_set(const char *key, int32_t value);       /* 带范围 + 交叉关系校验 */
 err_t cfg_get(const char *key, int32_t *out);
 void  cfg_list(void);                                /* 打印全部 key=value（带单位） */
 uint16_t cfg_count(void);

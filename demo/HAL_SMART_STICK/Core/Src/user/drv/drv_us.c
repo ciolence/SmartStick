@@ -13,7 +13,6 @@
 #include "bsp_time.h"
 #include "cfg.h"
 #include "board.h"
-#include "Delay.h"
 
 #define LOG_TAG "US  "
 
@@ -40,6 +39,18 @@ typedef struct {
 static us_ctx_t s_us[US_CH_NUM];
 static uint8_t  s_next_ch = US_CH_L;   /* 下一次触发的通道（L/R 交替） */
 static uint32_t s_last_trig_ms;        /* 上次触发时刻（任意一路，用于节流） */
+
+/* ---- 非阻塞监视（shell: us mon / us2 mon） ---- */
+#define US_MON_PERIOD_MS  150u
+#define US_MON_MAX        20
+static uint8_t  s_mon_active;
+static uint8_t  s_mon_cnt;             /* 0 = 持续，直到下一次 us/us2 查询 */
+static uint8_t  s_mon_nch;
+static uint8_t  s_mon_ch[US_CH_NUM];
+static uint32_t s_mon_idx;
+static uint32_t s_mon_next_ms;
+
+static void us_mon_service(void);      /* 由 us_update 推进，命令内不等待 */
 
 static const char *us_ch_tag(uint8_t ch)
 {
@@ -204,6 +215,7 @@ err_t us_init(void)
 err_t us_update(void)
 {
 #if (BOARD_US1_READY == 0)
+  us_mon_service();
   return ERR_US_NOT_CFG;
 #else
   uint8_t ch;
@@ -221,6 +233,9 @@ err_t us_update(void)
       s_us[ch].done     = 1u;
     }
   }
+
+  /* 1b) 非阻塞监视：按固定间隔打印当前缓存值（不在 shell 命令里 Delay） */
+  us_mon_service();
 
   /* 2) 节流：距上次触发（任意一路）超过 us_period_ms → 触发下一路（L/R 交替） */
   if ((s_last_trig_ms == 0u) ||
@@ -352,29 +367,57 @@ static void us_log_side(uint8_t ch, int32_t idx)
   }
 }
 
+/* 打印一帧监视数据并推进计数；由 us_update 或命令入口调用 */
+static void us_mon_emit(void)
+{
+  uint8_t k;
+
+  for (k = 0u; k < s_mon_nch; k++) {
+    us_log_side(s_mon_ch[k], (int32_t)s_mon_idx);
+  }
+  s_mon_idx++;
+
+  if ((s_mon_cnt != 0u) && (s_mon_idx >= (uint32_t)s_mon_cnt)) {
+    s_mon_active = 0u;                   /* 有限次数：打完自动停 */
+  } else {
+    s_mon_next_ms = bsp_time_ms();       /* 0 = 持续，直到下一次 us/us2 查询 */
+  }
+}
+
+static void us_mon_service(void)
+{
+  if ((s_mon_active == 0u) ||
+      (bsp_time_expired(s_mon_next_ms, US_MON_PERIOD_MS) == 0u)) {
+    return;
+  }
+  us_mon_emit();
+}
+
 static int us_mon(const uint8_t *chs, uint8_t nch, int argc, char **argv)
 {
   int32_t cnt = 5;
-  int32_t i;
   uint8_t k;
 
   if ((argc >= 3) && (svc_shell_parse_i32(argv[2], &cnt) == 0u)) {
     return ERR_SHELL_ARG;
   }
-  if (cnt < 1) { cnt = 1; }
-  if (cnt > 20) { cnt = 20; }
+  if (cnt < 0) { cnt = 1; }              /* 负数按旧行为按 1 次处理 */
+  if (cnt > (int32_t)US_MON_MAX) { cnt = (int32_t)US_MON_MAX; }
 
-  for (i = 0; i < cnt; i++) {
-    for (k = 0u; k < nch; k++) {
-      us_log_side(chs[k], i);
-    }
-    Delay_ms(150u);
+  s_mon_nch = nch;
+  for (k = 0u; k < nch; k++) {
+    s_mon_ch[k] = chs[k];
   }
+  s_mon_cnt     = (uint8_t)cnt;
+  s_mon_idx     = 0u;
+  s_mon_active  = 1u;
+  s_mon_next_ms = bsp_time_ms();
+  us_mon_emit();                         /* 立即打第 0 帧，后续由 us_update 推进 */
   return ERR_OK;
 }
 
 /* us           读两路当前值（L=左前 US1, R=右前 US2）
- * us mon [n]   两路连续打印 n 次（默认 5，最多 20），间隔 150ms —— 便于移动目标观察
+ * us mon [n]   两路按 150ms 间隔打印（默认 5，最多 20；0 = 持续），非阻塞 —— 便于移动目标观察
  */
 static int cmd_us(int argc, char **argv)
 {
@@ -383,6 +426,7 @@ static int cmd_us(int argc, char **argv)
   if ((argc >= 2) && (strcmp(argv[1], "mon") == 0)) {
     return us_mon(both, 2u, argc, argv);
   }
+  s_mon_active = 0u;                     /* 单次查询：顺带停止后台监视 */
   us_log_side(US_CH_L, -1);
   us_log_side(US_CH_R, -1);
   return ERR_OK;
@@ -398,13 +442,14 @@ static int cmd_us2(int argc, char **argv)
   if ((argc >= 2) && (strcmp(argv[1], "mon") == 0)) {
     return us_mon(only_r, 1u, argc, argv);
   }
+  s_mon_active = 0u;                     /* 单次查询：顺带停止后台监视 */
   us_log_side(US_CH_R, -1);
   return ERR_OK;
 }
 
 static const shell_cmd_t s_us_cmds[] = {
-  { "us",  "us | us mon [n]   - read both US (L:PA0/1, R:PA2/3) / monitor n samples", cmd_us },
-  { "us2", "us2 | us2 mon [n] - read US2 (PA2/PA3) only; second-channel wiring test", cmd_us2 }
+  { "us",  "us | us mon [n=5]   - L:PA0/1 R:PA2/3 (0=continuous)", cmd_us },
+  { "us2", "us2 | us2 mon [n=5] - US2 PA2/PA3 only (0=continuous)", cmd_us2 }
 };
 
 err_t us_shell_register(void)

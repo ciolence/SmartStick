@@ -124,8 +124,9 @@ static int16_t motor_clamp_duty(int16_t duty)
   if (d > (int16_t)g_cfg.motor_max_duty) {
     d = (int16_t)g_cfg.motor_max_duty;
   }
-  if ((d > 0) && (d < (int16_t)g_cfg.motor_min_duty)) {
-    d = (int16_t)g_cfg.motor_min_duty;     /* 死区补偿：否则"嗡嗡不转" */
+  if ((d > 0) && (d < (int16_t)g_cfg.motor_min_duty) &&
+      (g_cfg.motor_min_duty <= g_cfg.motor_max_duty)) {
+    d = (int16_t)g_cfg.motor_min_duty;     /* 死区补偿；min>max 时不得突破限速 */
   }
   return d;
 }
@@ -148,6 +149,12 @@ err_t motor_set(motor_id_t id, motor_dir_t dir, int16_t duty)
     m->dir_pending = 0u;
     motor_write_pwm(m, 0);
     motor_write_dir(m, dir);
+    return ERR_OK;
+  }
+
+  /* 同一目标方向的换向保护进行中：只更新占空比，禁止重置换向计时 */
+  if ((m->dir_pending != 0u) && (m->tgt_dir == dir)) {
+    m->tgt_duty = motor_clamp_duty(duty);
     return ERR_OK;
   }
 

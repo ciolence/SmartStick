@@ -87,6 +87,7 @@ typedef int32_t err_t;              /* 0 = 成功；负数 = 错误码 */
 #define ERR_CFG_KEY         (-0x3001)   /* 参数名不存在 */
 #define ERR_CFG_RANGE       (-0x3002)   /* 参数超范围 */
 #define ERR_CFG_SAVE        (-0x3003)   /* 保存失败（NV 未启用时返回 ERR_UNSUPPORTED） */
+#define ERR_CFG_RELATION    (-0x3004)   /* 参数交叉关系不成立（各值单独合法） */
 
 /* ---------------- 模块 ID（错误统计用） ---------------- */
 typedef enum {

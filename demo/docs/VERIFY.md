@@ -120,7 +120,7 @@ batt
 ```
 us               → 读两路（L=左前 PA0/PA1，R=右前 PA2/PA3）
 us2              → 只读第二路（单独排查 #2 接线）
-us mon 10        → 每 150ms 打两路各一次，共 10 次
+us mon 10        → 每 150ms 打两路各一次，共 10 次；us mon 0 = 持续监视（非阻塞，由 us_update 推进）
 ```
 **通过标准**：
 1. 拿尺子量正前方障碍物，读数与**实际距离相差 < ±3cm**（20cm~2m 范围内）
@@ -259,7 +259,7 @@ guide status     → 看 avoid 等级与 scale
 | 2 | `guide spin R 700 400` | 两个方向都试 |
 | 3 | `cfg set detour_spin_ms 700` | 一次转向的量够不够（转不够 → 加） |
 | 4 | `cfg set detour_fwd_ms 900` | 试探前进的距离合不合适 |
-| 5 | `cfg set detour_recheck_mm 600` | 认为"通了"的门限（应 > `avoid_stop_mm`+`avoid_hyst_mm`） |
+| 5 | `cfg set detour_recheck_mm 600` | 认为"通了"的门限（应 ≥ `avoid_stop_mm`+`avoid_hyst_mm`，默认 600=400+200 取等号） |
 | 6 | `guide detour 1` | 打开绕行，`guide status` 看 `detour=spin/probe`、`attempts` |
 
 ### 13.1 绕行选边验证（v2 M3，需双路在装）
@@ -298,7 +298,7 @@ guide status     → 看 avoid 等级与 scale
 
 ## 15. 长稳测试（10 分钟）
 
-- 保持 `guide start` 或 `imu mon 0` 空跑，观察：`err` 计数是否增长、`tasks` 里有无任务 max 耗时异常（>10ms 就要查）、L298N 与电机温度、MCU 是否复位（复位会重打 banner）。
+- 保持 `guide start` 或 `imu mon 0` 空跑（`mon 0` = 持续监视：由 `update()` 每 200ms 推进，不再阻塞调度器），观察：`err` 计数是否增长、`tasks` 里有无任务 max 耗时异常（>10ms 就要查）、L298N 与电机温度、MCU 是否复位（复位会重打 banner）。
 
 ---
 

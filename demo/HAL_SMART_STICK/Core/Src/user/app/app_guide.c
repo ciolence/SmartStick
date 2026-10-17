@@ -29,7 +29,7 @@
 
 #define LOG_TAG "GUI "
 
-#define PROBE_SPEED_PCT    60      /* 试探速度 = guide_base_duty 的 60% */
+#define PROBE_SCALE_PERMILLE 600u  /* 试探速度 = guide_base_duty 的 60%（千分比） */
 #define DEGRADED_LIMIT     300     /* 降级状态下的速度上限（千分比） */
 
 typedef enum {
@@ -213,8 +213,8 @@ static void guide_detour_step(const avoid_out_t *av, uint16_t limit)
       break;
 
     case DT_PROBE: {
-      /* 试探前进：速度 = 基础速度 × 60% */
-      guide_drive_straight((uint16_t)PROBE_SPEED_PCT, limit);
+      /* 试探前进：速度 = 基础速度 × 60%（scale 为千分比） */
+      guide_drive_straight((uint16_t)PROBE_SCALE_PERMILLE, limit);
 
       /* 安全：试探过程中前方又贴近 → 立刻判定失败 */
       if (av->level == AVOID_L2) {

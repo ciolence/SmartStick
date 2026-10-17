@@ -1,6 +1,6 @@
 /**
  * @file    cfg.c
- * @brief   参数表实现：默认值 / 表驱动读写 / 范围校验 / 列表打印
+ * @brief   参数表实现：默认值 / 表驱动读写 / 范围 + 交叉关系校验 / 列表打印
  * @note    v1 参数掉电丢失（不写 Flash）；cfg_save() 预留（CFG_ENABLE_NV_SAVE）
  * @version 0.1  (2026-09-24)
  */
@@ -13,6 +13,8 @@
 cfg_t g_cfg;
 
 #define LOG_TAG "CFG "
+
+static err_t cfg_validate(const char *context);   /* 交叉关系校验（定义见下方） */
 
 /* ---------------- 参数表（新增参数请同步在此登记） ---------------- */
 typedef struct {
@@ -166,8 +168,14 @@ void cfg_load_defaults(void)
 
 void cfg_init(void)
 {
+  err_t e;
+
   cfg_load_defaults();
-  LOG_I(LOG_TAG, "cfg loaded: %u items, bounds checked", (unsigned)CFG_ITEM_COUNT);
+  e = cfg_validate(NULL);
+  if (e != ERR_OK) {
+    err_record(MOD_CFG, e);
+  }
+  LOG_I(LOG_TAG, "cfg loaded: %u items, bounds+relations checked", (unsigned)CFG_ITEM_COUNT);
 }
 
 /* ---------------- 查找 ---------------- */
@@ -184,6 +192,41 @@ static const cfg_item_t *cfg_find(const char *key)
     }
   }
   return NULL;
+}
+
+/* ---------------- 交叉关系校验 ---------------- */
+/**
+ * @brief  校验参数之间必须成立的关系
+ * @param  context 触发校验的键名；NULL = 默认配置/复位
+ * @return ERR_OK / ERR_CFG_RELATION
+ * @note   单值范围校验在 cfg_set / 参数表中完成；本函数只检查组合约束，
+ *         失败时由 cfg_set 回滚到修改前的配置。
+ */
+static err_t cfg_validate(const char *context)
+{
+  const char *why = NULL;
+
+  if (g_cfg.motor_min_duty > g_cfg.motor_max_duty) {
+    why = "motor_min_duty <= motor_max_duty";
+  } else if (g_cfg.avoid_stop_mm >= g_cfg.avoid_slow_mm) {
+    why = "avoid_stop_mm < avoid_slow_mm";
+  } else if (g_cfg.batt_crit_mv >= g_cfg.batt_low_mv) {
+    why = "batt_crit_mv < batt_low_mv";
+  } else if (g_cfg.detour_recheck_mm <
+             (g_cfg.avoid_stop_mm + g_cfg.avoid_hyst_mm)) {
+    /* 判通条件为 mm >= detour_recheck_mm；与回滞门限相等是安全的（默认即相等） */
+    why = "detour_recheck_mm >= avoid_stop_mm + avoid_hyst_mm";
+  }
+
+  if (why != NULL) {
+    if (context != NULL) {
+      LOG_W(LOG_TAG, "%s change rejected: require %s", context, why);
+    } else {
+      LOG_W(LOG_TAG, "defaults: require %s", why);
+    }
+    return ERR_CFG_RELATION;
+  }
+  return ERR_OK;
 }
 
 /* ---------------- 读写 ---------------- */
@@ -204,6 +247,8 @@ err_t cfg_get(const char *key, int32_t *out)
 err_t cfg_set(const char *key, int32_t value)
 {
   const cfg_item_t *it = cfg_find(key);
+  int32_t           old;
+  err_t             e;
 
   if (it == NULL) {
     return ERR_CFG_KEY;
@@ -213,7 +258,16 @@ err_t cfg_set(const char *key, int32_t value)
           it->name, (long)value, (long)it->vmin, (long)it->vmax);
     return ERR_CFG_RANGE;
   }
+
+  /* 先临时应用，再校验交叉关系；失败则回滚，保证一次 cfg_set 原子生效 */
+  old = *(it->pval);
   *(it->pval) = value;
+  e = cfg_validate(it->name);
+  if (e != ERR_OK) {
+    *(it->pval) = old;
+    return e;
+  }
+
   LOG_I(LOG_TAG, "set %s=%ld %s", it->name, (long)value, it->unit);
   return ERR_OK;
 }
@@ -241,9 +295,12 @@ const char *cfg_key_at(uint16_t idx)
 
 err_t cfg_reset(void)
 {
+  err_t e;
+
   cfg_load_defaults();
-  LOG_I(LOG_TAG, "cfg reset to defaults");
-  return ERR_OK;
+  e = cfg_validate(NULL);
+  LOG_I(LOG_TAG, "cfg reset to defaults (%s)", err_str(e));
+  return e;
 }
 
 err_t cfg_save(void)

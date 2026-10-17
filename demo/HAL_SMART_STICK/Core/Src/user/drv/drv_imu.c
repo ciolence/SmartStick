@@ -14,7 +14,6 @@
 #include "bsp_time.h"
 #include "cfg.h"
 #include "board.h"
-#include "Delay.h"
 
 #define LOG_TAG "IMU "
 
@@ -32,6 +31,16 @@
 #define MPU_GYRO_LSB_PER_DPS 131       /* LSB/(°/s) */
 
 static imu_data_t s_imu;
+
+/* ---- 非阻塞监视（shell: imu mon） ---- */
+#define IMU_MON_PERIOD_MS  200u
+#define IMU_MON_MAX        50
+static uint8_t  s_mon_active;
+static uint8_t  s_mon_cnt;              /* 0 = 持续，直到下一次 imu 查询 */
+static uint32_t s_mon_idx;
+static uint32_t s_mon_next_ms;
+
+static void imu_mon_service(void);      /* 由 imu_update 推进，命令内不等待 */
 
 /* ---------------- 整数平方根（避免 math.h） ---------------- */
 static uint32_t isqrt_u32(uint32_t v)
@@ -138,6 +147,7 @@ err_t imu_update(void)
 
   if (bsp_i2c_mem_read(BSP_I2C_ADDR_MPU, MPU_REG_DATA_START, raw, 14u) != ERR_OK) {
     s_imu.valid = 0u;
+    imu_mon_service();                     /* 失效帧也按监视节奏输出 */
     err_record(MOD_IMU, ERR_IMU_READ);
     return ERR_IMU_READ;
   }
@@ -186,6 +196,7 @@ err_t imu_update(void)
 
   s_imu.valid = 1u;
   s_imu.cnt++;
+  imu_mon_service();
   return ERR_OK;
 }
 
@@ -212,7 +223,7 @@ err_t imu_selftest(char *out, uint16_t n)
 
 /* ==================== shell 命令 ==================== */
 /* imu          打印一帧姿态
- * imu mon [n]  连续打印（默认 10，最多 50），间隔 200ms —— 晃一下就能看到变化
+ * imu mon [n]  按 200ms 间隔打印（默认 10，最多 50；0 = 持续），非阻塞 —— 晃一下就能看到变化
  */
 static void imu_print_one(uint32_t idx)
 {
@@ -229,30 +240,54 @@ static void imu_print_one(uint32_t idx)
         (unsigned)d->tilt_sin_pct, (unsigned)d->tilt_deg);
 }
 
+/* 打印一帧监视数据并推进计数；由 imu_update 或命令入口调用 */
+static void imu_mon_emit(void)
+{
+  imu_print_one(s_mon_idx);
+  s_mon_idx++;
+
+  if ((s_mon_cnt != 0u) && (s_mon_idx >= (uint32_t)s_mon_cnt)) {
+    s_mon_active = 0u;                   /* 有限次数：打完自动停 */
+  } else {
+    s_mon_next_ms = bsp_time_ms();       /* 0 = 持续，直到下一次 imu 查询 */
+  }
+}
+
+static void imu_mon_service(void)
+{
+  if ((s_mon_active == 0u) ||
+      (bsp_time_expired(s_mon_next_ms, IMU_MON_PERIOD_MS) == 0u)) {
+    return;
+  }
+  imu_mon_emit();
+}
+
 static int cmd_imu(int argc, char **argv)
 {
   if ((argc >= 2) && (strcmp(argv[1], "mon") == 0)) {
     int32_t cnt = 10;
-    int32_t i;
 
     if ((argc >= 3) && (svc_shell_parse_i32(argv[2], &cnt) == 0u)) {
       return ERR_SHELL_ARG;
     }
-    if (cnt < 1) { cnt = 1; }
-    if (cnt > 50) { cnt = 50; }
+    if (cnt < 0) { cnt = 1; }            /* 负数按旧行为按 1 次处理 */
+    if (cnt > (int32_t)IMU_MON_MAX) { cnt = (int32_t)IMU_MON_MAX; }
 
-    for (i = 0; i < cnt; i++) {
-      imu_print_one((uint32_t)i);
-      Delay_ms(200u);
-    }
+    s_mon_cnt     = (uint8_t)cnt;
+    s_mon_idx     = 0u;
+    s_mon_active  = 1u;
+    s_mon_next_ms = bsp_time_ms();
+    imu_mon_emit();                      /* 立即打第 0 帧，后续由 imu_update 推进 */
     return ERR_OK;
   }
+
+  s_mon_active = 0u;                     /* 单次查询：顺带停止后台监视 */
   imu_print_one(imu_data()->cnt);
   return ERR_OK;
 }
 
 static const shell_cmd_t s_imu_cmds[] = {
-  { "imu", "imu | imu mon [n]         - attitude frame(s): acc/gyro/tilt", cmd_imu }
+  { "imu", "imu | imu mon [n=10]      - attitude frames (0=continuous)", cmd_imu }
 };
 
 err_t imu_shell_register(void)
